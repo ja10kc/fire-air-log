@@ -1,0 +1,16 @@
+{
+  "name": "fire-air-log",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:air": "npm run dev -w apps/air",
+    "dev:base": "npm run dev -w apps/base",
+    "build:air": "npm run build -w apps/air",
+    "build:base": "npm run build -w apps/base",
+    "typecheck": "npm run typecheck -w apps/air && npm run typecheck -w apps/base"
+  }
+}

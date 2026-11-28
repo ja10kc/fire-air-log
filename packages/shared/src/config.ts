@@ -1,0 +1,12 @@
+// Firebase の接続設定（Firebase コンソール → プロジェクトの設定 → マイアプリ → Config）
+// この値は秘密情報ではありません。データはログインとセキュリティルールで守られます。
+export const firebaseConfig = {
+  apiKey: 'AIzaSyBBSSD7W9uKS7Sqj8604F2F0XbIMkC0Ogk',
+  authDomain: 'fire-air-log.firebaseapp.com',
+  projectId: 'fire-air-log',
+  storageBucket: 'fire-air-log.firebasestorage.app',
+  messagingSenderId: '749508324522',
+  appId: '1:749508324522:web:f1692d5b44478eef68b4d3',
+};
+
+export const APP_VERSION = '0.1.0';

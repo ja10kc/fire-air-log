@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(db)/documents/members/$(request.auth.uid)).data; }
+    function isMember() { return signedIn() && exists(/databases/$(db)/documents/members/$(request.auth.uid)); }
+    function isAir() { return isMember() && me().role == 'air'; }
+    function isBase() { return isMember() && me().role == 'base'; }
+
+    match /members/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;                       // 管理者が Firebase コンソールで登録
+    }
+
+    match /missions/{mid} {
+      allow read: if isMember();
+      allow create, update: if isAir() || isBase();
+      allow delete: if false;
+
+      match /logs/{lid} {
+        allow read: if isMember();
+        // 機上：未確認状態のログを作成するだけ
+        allow create: if isAir() && request.resource.data.status == 'sent';
+        // 基地：確認に関わる3項目だけを変更できる
+        allow update: if isBase()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'confirmedAt', 'confirmedBy'])
+          && request.resource.data.status == 'confirmed';
+        allow delete: if false;
+      }
+
+      match /positions/{pid} {
+        allow read: if isMember();
+        allow create: if isAir();
+        allow update, delete: if false;
+      }
+
+      match /devices/{did} {
+        allow read: if isMember();
+        allow write: if isAir() || isBase();
+      }
+    }
+  }
+}
