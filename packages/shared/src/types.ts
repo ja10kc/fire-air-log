@@ -45,7 +45,10 @@ export interface Log {
 
 export interface Position extends Fix {
   accuracyM: number;
+  /** GPS高度（m、平均海面からの高さ）。iPad では正標高が返る */
   gpsAltM: number | null;
+  /** GPS高度の精度（m、95%）。古いデータには無い */
+  altAccM?: number | null;
   speedKt: number | null;
   headingDeg: number | null;
   receivedAt: Timestamp | null;
