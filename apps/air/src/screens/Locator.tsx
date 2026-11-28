@@ -81,12 +81,13 @@ export default function Locator({ missionId, deviceName, onExit }: Props) {
       if (Date.now() - lastSentRef.current < intervalRef.current * 1000) return;
       lastSentRef.current = Date.now();
 
-      const { latitude, longitude, accuracy, altitude, speed, heading } = pos.coords;
+      const { latitude, longitude, accuracy, altitude, altitudeAccuracy, speed, heading } = pos.coords;
       const p = {
         lat: latitude,
         lon: longitude,
         accuracyM: Math.round(accuracy),
         gpsAltM: altitude === null ? null : Math.round(altitude),
+        altAccM: altitudeAccuracy === null ? null : Math.round(altitudeAccuracy),
         speedKt: speed === null || Number.isNaN(speed) ? null : Math.round(msToKt(speed)),
         headingDeg: heading === null || Number.isNaN(heading) ? null : Math.round(heading),
         capturedAt: Timestamp.fromMillis(pos.timestamp),

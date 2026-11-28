@@ -57,8 +57,30 @@ const ALT_PRESETS = { ft: [300, 500, 800], m: [100, 150, 250] } as const;
 const ALT_STEP = { ft: 50, m: 10 } as const;
 const ALT_MAX = { ft: 3000, m: 900 } as const;
 const VOL_PRESETS = [500, 1000, 2000];
-const VOL_STEP = 100;
+const VOL_STEP = 10;
 const TIME_KEYS: TimeKey[] = ['takeoff', 'arrive', 'depart', 'land'];
+/** 新しい出動を始めたときの初期値 */
+const DEFAULT_COUNTERS: Counters = { count: 1, unit: 'ft', alt: 100, vol: 300 };
+/** この秒数より古い位置は GPS 推定に使わない */
+const EST_MAX_AGE_SEC = 60;
+/** 地表標高の誤差の見込み（m）。推定値の「±」に加える */
+const GROUND_ERR_M = 5;
+
+/** 国土地理院の標高API（出典：国土地理院）。海上やデータ範囲外では null */
+async function fetchGroundElevation(lat: number, lon: number, signal: AbortSignal): Promise<number | null> {
+  const url = `https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php?lon=${lon}&lat=${lat}&outtype=JSON`;
+  const res = await fetch(url, { signal });
+  const j = (await res.json()) as { elevation?: number | string };
+  return typeof j.elevation === 'number' ? j.elevation : null;
+}
+
+interface Ground {
+  lat: number;
+  lon: number;
+  /** 地表の標高（m）。取得できなければ null */
+  elevM: number | null;
+  ok: boolean;
+}
 
 export default function Input({ missionId, deviceName, onExit }: Props) {
   const now = useNow(1000);
@@ -71,12 +93,14 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
   const [mission, setMission] = useState<Mission | null>(null);
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [locator, setLocator] = useState<Device | null>(null);
-  const [c, setC] = usePersistedState<Counters>(`fal.input.${missionId}`, { count: 1, unit: 'ft', alt: 500, vol: 1000 });
+  const [c, setC] = usePersistedState<Counters>(`fal.input.${missionId}`, DEFAULT_COUNTERS);
   const [pilot, setPilot] = useState('');
   const [site, setSite] = useState('');
   const [pilots, setPilots] = usePersistedState<string[]>('fal.pilots', []);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(false);
+  const [ground, setGround] = useState<Ground | null>(null);
+  const lastGroundFetch = useRef<{ lat: number; lon: number; at: number } | null>(null);
   const infoLoaded = useRef(false);
   const countSynced = useRef(false);
 
@@ -140,6 +164,26 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
     [missionId],
   );
 
+  // 位置送信端末の最新位置の地表標高を取得（10秒に1回まで。30m以上動いたときだけ）
+  const lpLat = locator?.lastPosition?.lat;
+  const lpLon = locator?.lastPosition?.lon;
+  useEffect(() => {
+    if (lpLat === undefined || lpLon === undefined) return;
+    const prev = lastGroundFetch.current;
+    if (prev) {
+      const movedM = Math.hypot((lpLat - prev.lat) * 111_000, (lpLon - prev.lon) * 91_000);
+      if (Date.now() - prev.at < 10_000 || movedM < 30) return;
+    }
+    lastGroundFetch.current = { lat: lpLat, lon: lpLon, at: Date.now() };
+    const ctrl = new AbortController();
+    fetchGroundElevation(lpLat, lpLon, ctrl.signal)
+      .then((elevM) => setGround({ lat: lpLat, lon: lpLon, elevM, ok: true }))
+      .catch((err) => {
+        if ((err as Error).name !== 'AbortError') setGround({ lat: lpLat, lon: lpLon, elevM: null, ok: false });
+      });
+    return () => ctrl.abort();
+  }, [lpLat, lpLon]);
+
   const saveInfo = (field: 'pilot' | 'site', value: string) => {
     updateDoc(missionRef, { [field]: value.trim() }).catch((err) => setError(`保存できません（${err.code}）`));
     if (field === 'pilot' && value.trim() && !pilots.includes(value.trim())) {
@@ -190,6 +234,34 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
   const pendingCount = logs.filter((r) => !r.pending && r.data.status === 'sent').length;
   const confirmedCount = logs.filter((r) => r.data.status === 'confirmed').length;
   const partnerAge = ageSeconds(locator?.lastSeenAt, now);
+
+  // GPS推定の散水高度 ＝ GPS高度（平均海面から）− 地表の標高
+  const lp = locator?.lastPosition ?? null;
+  const lpAge = lp ? ageSeconds(lp.capturedAt, now) : null;
+  let estText = '--';
+  let estNote = '位置送信端末の位置がありません';
+  let estWarn = true;
+  if (lp && lpAge !== null && lpAge <= EST_MAX_AGE_SEC) {
+    if (lp.gpsAltM === null) estNote = 'GPS高度が取得できていません';
+    else if (!ground) estNote = '地表の標高を取得中…';
+    else if (!ground.ok) estNote = '地表の標高を取得できません（通信を確認）';
+    else if (ground.elevM === null) estNote = 'この地点の標高データがありません';
+    else {
+      const aglM = lp.gpsAltM - ground.elevM;
+      const val = c.unit === 'ft' ? Math.round(mToFt(aglM) / 10) * 10 : Math.round(aglM);
+      estText = `約 ${val.toLocaleString()} ${c.unit}`;
+      if (lp.altAccM === null || lp.altAccM === undefined) {
+        estNote = '誤差不明';
+        estWarn = true;
+      } else {
+        const errM = lp.altAccM + GROUND_ERR_M;
+        const err = c.unit === 'ft' ? Math.round(mToFt(errM) / 10) * 10 : Math.round(errM);
+        // GPS高度の誤差が30mを超えるときは黄色で「精度低」と表示する
+        estWarn = lp.altAccM > 30;
+        estNote = `誤差 ±${err} ${c.unit}${estWarn ? '（精度低）' : ''}`;
+      }
+    }
+  }
 
   return (
     <div className="screen">
@@ -290,6 +362,17 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
             <div className="big-value">
               <span className="mono">{c.alt}</span>
               <span className="unit">{c.unit}</span>
+            </div>
+            <div
+              className="est"
+              title="GPS高度から国土地理院の標高データを差し引いた参考値です"
+              style={{ textAlign: 'center', fontSize: 13, lineHeight: 1.35, color: estWarn ? '#ffc266' : '#c9d1dc' }}
+            >
+              GPS推定 <b className="mono" style={{ fontSize: 16 }}>{estText}</b>
+              <br />
+              <span className="tiny muted">
+                {estNote} · 標高：国土地理院
+              </span>
             </div>
             <div className="pm-grid">
               <button type="button" className="pm-btn" aria-label="高度を下げる" onClick={() => setAlt(c.alt - ALT_STEP[c.unit])}>
