@@ -1,0 +1,39 @@
+name: 基地PCアプリのビルド
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/base/src-tauri
+      - run: npm install
+      - name: アイコン生成
+        working-directory: apps/base
+        run: npx tauri icon app-icon.png
+      - name: exe をビルド（インストーラーなし）
+        working-directory: apps/base
+        run: npx tauri build --no-bundle
+      - name: 成果物として保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: fire-air-base-windows
+          path: apps/base/src-tauri/target/release/fire-air-base.exe
+      - name: タグのときはリリースに添付
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: apps/base/src-tauri/target/release/fire-air-base.exe
