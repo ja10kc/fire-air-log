@@ -53,11 +53,11 @@ interface Counters {
   vol: number;
 }
 
-const ALT_PRESETS = { ft: [300, 500, 800], m: [100, 150, 250] } as const;
-const ALT_STEP = { ft: 50, m: 10 } as const;
+const ALT_PRESETS = { ft: [80, 100, 120], m: [25, 30, 35] } as const;
+const ALT_STEP = { ft: 10, m: 5 } as const;
 const ALT_MAX = { ft: 3000, m: 900 } as const;
-const VOL_PRESETS = [500, 1000, 2000];
-const VOL_STEP = 10;
+const VOL_PRESETS = [200, 300, 400];
+const VOL_STEP = 50;
 const TIME_KEYS: TimeKey[] = ['takeoff', 'arrive', 'depart', 'land'];
 /** 新しい出動を始めたときの初期値 */
 const DEFAULT_COUNTERS: Counters = { count: 1, unit: 'ft', alt: 100, vol: 300 };
@@ -200,7 +200,7 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
   const toUnit = (unit: 'ft' | 'm') =>
     setC((p) => {
       if (p.unit === unit) return p;
-      const alt = unit === 'm' ? Math.round(ftToM(p.alt) / 10) * 10 : Math.round(mToFt(p.alt) / 50) * 50;
+      const alt = unit === 'm' ? Math.round(ftToM(p.alt) / 5) * 5 : Math.round(mToFt(p.alt) / 10) * 10;
       return { ...p, unit, alt };
     });
 
@@ -350,6 +350,32 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
 
           <div className="air-card">
             <div className="air-head">
+              <span className="air-title">散水量</span>
+              <span className="tiny muted">±{VOL_STEP} L</span>
+            </div>
+            <div className="big-value">
+              <span className="mono">{c.vol}</span>
+              <span className="unit">L</span>
+            </div>
+            <div className="pm-grid">
+              <button type="button" className="pm-btn" aria-label="散水量を減らす" onClick={() => setVol(c.vol - VOL_STEP)}>
+                −
+              </button>
+              <button type="button" className="pm-btn" aria-label="散水量を増やす" onClick={() => setVol(c.vol + VOL_STEP)}>
+                ＋
+              </button>
+            </div>
+            <div className="preset-grid">
+              {VOL_PRESETS.map((v) => (
+                <button key={v} type="button" className={`preset mono ${c.vol === v ? 'is-active' : ''}`} aria-pressed={c.vol === v} onClick={() => setVol(v)}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="air-card">
+            <div className="air-head">
               <span className="air-title">散水高度</span>
               <div className="seg" role="group" aria-label="高度の単位">
                 {(['ft', 'm'] as const).map((u) => (
@@ -385,32 +411,6 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
             <div className="preset-grid">
               {ALT_PRESETS[c.unit].map((v) => (
                 <button key={v} type="button" className={`preset mono ${c.alt === v ? 'is-active' : ''}`} aria-pressed={c.alt === v} onClick={() => setAlt(v)}>
-                  {v}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="air-card">
-            <div className="air-head">
-              <span className="air-title">散水量</span>
-              <span className="tiny muted">±{VOL_STEP} L</span>
-            </div>
-            <div className="big-value">
-              <span className="mono">{c.vol}</span>
-              <span className="unit">L</span>
-            </div>
-            <div className="pm-grid">
-              <button type="button" className="pm-btn" aria-label="散水量を減らす" onClick={() => setVol(c.vol - VOL_STEP)}>
-                −
-              </button>
-              <button type="button" className="pm-btn" aria-label="散水量を増やす" onClick={() => setVol(c.vol + VOL_STEP)}>
-                ＋
-              </button>
-            </div>
-            <div className="preset-grid">
-              {VOL_PRESETS.map((v) => (
-                <button key={v} type="button" className={`preset mono ${c.vol === v ? 'is-active' : ''}`} aria-pressed={c.vol === v} onClick={() => setVol(v)}>
                   {v}
                 </button>
               ))}
