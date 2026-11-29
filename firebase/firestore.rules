@@ -12,20 +12,52 @@ service cloud.firestore {
       allow write: if false;                       // 管理者が Firebase コンソールで登録
     }
 
+    // 操縦士名の一覧など、出動をまたいで使う設定
+    match /config/{cid} {
+      allow read: if isMember();
+      allow write: if isAir() || isBase();
+    }
+
     match /missions/{mid} {
       allow read: if isMember();
       allow create, update: if isAir() || isBase();
       allow delete: if false;
 
       match /logs/{lid} {
+        function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+        function prevRevs() { return resource.data.get('revisions', []); }
+        // 修正履歴は1件追記するだけ（消したり書き換えたりはできない）
+        function revAppended() {
+          return request.resource.data.revisions is list
+            && request.resource.data.revisions.size() == prevRevs().size() + 1
+            && request.resource.data.revisions.hasAll(prevRevs());
+        }
+        // 取消したログを元に戻すことはできない
+        function voidKept() {
+          return request.resource.data.get('voided', false) == true || resource.data.get('voided', false) == false;
+        }
+        // 値の修正・取消（高度・散水量・取消・修正履歴と確認状態だけ）
+        function isEdit() {
+          return changed().hasOnly(['altitude', 'altitudeFt', 'volumeL', 'voided', 'revisions', 'status', 'confirmedAt', 'confirmedBy'])
+            && revAppended() && voidKept();
+        }
+        // 取消に伴う番号詰め（番号を1つ減らすだけ）
+        function isRenumber() {
+          return changed().hasOnly(['seq']) && request.resource.data.seq == resource.data.seq - 1;
+        }
+
         allow read: if isMember();
-        // 機上：未確認状態のログを作成するだけ
+        // 機上：未確認状態のログを作成する
         allow create: if isAir() && request.resource.data.status == 'sent';
-        // 基地：確認に関わる3項目だけを変更できる
-        allow update: if isBase()
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['status', 'confirmedAt', 'confirmedBy'])
-          && request.resource.data.status == 'confirmed';
+        allow update: if
+          // 基地：確認（確認に関わる3項目だけ）
+          (isBase() && changed().hasOnly(['status', 'confirmedAt', 'confirmedBy']) && request.resource.data.status == 'confirmed')
+          // 機上：修正・取消すると「地上未確認」に戻る
+          || (isAir() && isEdit() && request.resource.data.status == 'sent')
+          // 基地：修正・取消すると「確認済」になる
+          || (isBase() && isEdit() && request.resource.data.status == 'confirmed')
+          // 番号詰めは機上・基地どちらも
+          || ((isAir() || isBase()) && isRenumber());
         allow delete: if false;
       }
 

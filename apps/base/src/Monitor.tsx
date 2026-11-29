@@ -5,6 +5,11 @@ import {
   ageSeconds,
   auth,
   db,
+  editLog,
+  isActive,
+  lastRevision,
+  originalSeqOf,
+  voidLog,
   fmtHM,
   fmtHMS,
   fmtLatLon,
@@ -21,6 +26,8 @@ import {
 import MapView, { type Drop } from './components/MapView';
 import { beep } from './beep';
 import { downloadCsv } from './csv';
+import EditDialog from './components/EditDialog';
+import QrDialog from './components/QrDialog';
 
 interface Row<T> {
   id: string;
@@ -40,7 +47,10 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
   const [positions, setPositions] = useState<Position[]>([]);
   const [confirmer, setConfirmer] = usePersistedState<string>('fal.base.confirmer', '当直');
   const [error, setError] = useState('');
-  const seenLogIds = useRef<Set<string> | null>(null);
+  /** 既に見たログと、その修正履歴の件数（新着・機上での修正の検知用） */
+  const seenLogs = useRef<Map<string, number> | null>(null);
+  const [editing, setEditing] = useState<Row<Log> | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
 
   // 活動中の出動
   useEffect(
@@ -66,18 +76,24 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
     setLogs([]);
     setDevices([]);
     setPositions([]);
-    seenLogIds.current = null;
+    seenLogs.current = null;
     if (!missionId) return;
     const u1 = onSnapshot(
-      query(collection(db, 'missions', missionId, 'logs'), orderBy('seq', 'desc')),
+      // 取消したログは番号が重なることがあるので、送信時刻の新しい順に並べる
+      query(collection(db, 'missions', missionId, 'logs'), orderBy('sentAt', 'desc')),
       (snap) => {
         const rows = snap.docs.map((d) => ({ id: d.id, data: d.data({ serverTimestamps: 'estimate' }) as Log }));
-        // 初回読み込み以降に届いた未確認ログで警告音
-        if (seenLogIds.current) {
-          const fresh = rows.some((r) => !seenLogIds.current!.has(r.id) && r.data.status === 'sent');
-          if (fresh) beep();
+        // 初回読み込み以降に、新しいログ、または機上での修正・取消が届いたら警告音
+        const seen = seenLogs.current;
+        if (seen) {
+          const alert = rows.some((r) => {
+            const revs = r.data.revisions?.length ?? 0;
+            if (!seen.has(r.id)) return r.data.status === 'sent';
+            return revs > (seen.get(r.id) ?? 0) && lastRevision(r.data)?.role === 'air';
+          });
+          if (alert) beep();
         }
-        seenLogIds.current = new Set(rows.map((r) => r.id));
+        seenLogs.current = new Map(rows.map((r) => [r.id, r.data.revisions?.length ?? 0]));
         setLogs(rows);
       },
       (err) => setError(`ログを読み込めません（${err.code}）`),
@@ -106,6 +122,18 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
     }).catch((err) => setError(`確認を送れません（${err.code}）`));
   };
 
+  const actor = () => ({ name: confirmer.trim() || '基地', role: 'base' as const });
+  const saveEdit = (alt: number, vol: number) => {
+    if (!missionId || !editing) return;
+    editLog(missionId, editing, alt, vol, actor())?.catch((err) => setError(`修正を送れません（${err.code}）`));
+    setEditing(null);
+  };
+  const voidEditing = () => {
+    if (!missionId || !editing) return;
+    voidLog(missionId, editing, logs, actor())?.catch((err) => setError(`取消を送れません（${err.code}）`));
+    setEditing(null);
+  };
+
   const closeMission = () => {
     if (!mission) return;
     if (!window.confirm(`出動 ${mission.data.joinCode} を「活動終了」にしますか？\n終了すると一覧から消えます（記録は残ります）。`)) return;
@@ -126,7 +154,7 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
   // 座標が付いていないログは、送信時刻に最も近い位置履歴で補う
   const drops = useMemo<Drop[]>(
     () =>
-      logs.flatMap((r) => {
+      logs.filter((r) => isActive(r.data)).flatMap((r) => {
         let p: { lat: number; lon: number } | null = r.data.position;
         if (!p && positions.length) {
           const t = toDate(r.data.sentAt)?.getTime() ?? 0;
@@ -146,10 +174,12 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
     [logs, positions],
   );
 
-  const pending = logs.filter((r) => r.data.status === 'sent');
-  const total = logs.length;
-  const totalVol = logs.reduce((s, r) => s + (r.data.volumeL ?? 0), 0);
-  const avgAlt = total ? Math.round(logs.reduce((s, r) => s + (r.data.altitudeFt ?? 0), 0) / total) : 0;
+  const active = logs.filter((r) => isActive(r.data));
+  const pending = active.filter((r) => r.data.status === 'sent');
+  const pendingEdited = pending.filter((r) => lastRevision(r.data)?.role === 'air').length;
+  const total = active.length;
+  const totalVol = active.reduce((s, r) => s + (r.data.volumeL ?? 0), 0);
+  const avgAlt = total ? Math.round(active.reduce((s, r) => s + (r.data.altitudeFt ?? 0), 0) / total) : 0;
   const cur = locator?.lastPosition ?? null;
   const m = mission?.data;
 
@@ -181,6 +211,9 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
           <span className={`pill ${posAge !== null && posAge <= STALE_SEC ? 'pill-teal' : 'pill-warn'}`}>
             位置送信端末 {locator ? (posAge !== null && posAge <= STALE_SEC ? `${posAge}秒前` : `更新なし ${posAge ?? '-'}秒`) : '未接続'}
           </span>
+          <button type="button" className="btn-small btn-qr" onClick={() => setQrOpen(true)}>
+            iPad接続用QR
+          </button>
           <span className="clock mono">{fmtHMS(new Date(now))}</span>
           <button type="button" className="btn-small" onClick={() => signOut(auth)}>
             ログアウト
@@ -224,7 +257,9 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
         <section className="side" aria-label="散水ログと確認">
           {pending.length > 0 && (
             <div className="alert" role="alert">
-              <b>未確認ログ {pending.length} 件</b>
+              <b>
+                未確認ログ {pending.length} 件{pendingEdited > 0 ? `（うち機上で修正 ${pendingEdited} 件）` : ''}
+              </b>
               <span>内容を確認し「確認」を押してください</span>
             </div>
           )}
@@ -248,9 +283,15 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
               {logs.map((r) => {
                 const l = r.data;
                 const ok = l.status === 'confirmed';
+                const rev = lastRevision(l);
+                const orig = originalSeqOf(l);
+                const cls = l.voided ? 'is-voided' : ok ? 'is-confirmed' : 'is-pending';
                 return (
-                  <div key={r.id} className={`log-row ${ok ? 'is-confirmed' : 'is-pending'}`}>
-                    <span className="log-n mono">#{l.seq}</span>
+                  <div key={r.id} className={`log-row ${cls}`}>
+                    <span className="log-n mono">
+                      #{l.seq}
+                      {orig !== l.seq && <span className="log-orig">元#{orig}</span>}
+                    </span>
                     <div className="col grow">
                       <span className="mono log-main">
                         {l.altitude.value} {l.altitude.unit} · {l.volumeL.toLocaleString()} L
@@ -258,18 +299,35 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
                       <span className="mono tiny log-sub">
                         {fmtHMS(toDate(l.sentAt))} 送信 · {l.position ? fmtLatLon(l.position.lat, l.position.lon) : '位置は履歴から補完'}
                       </span>
-                    </div>
-                    {ok ? (
-                      <span className="col end small ok-text">
-                        <b>確認済</b>
-                        <span className="mono tiny">
-                          {fmtHMS(toDate(l.confirmedAt))} {l.confirmedBy ?? ''}
+                      {rev && (
+                        <span className={`tiny log-note ${rev.role === 'air' ? 'by-air' : ''}`}>
+                          {rev.kind === 'void' ? '取消' : rev.role === 'air' ? '機上で修正' : '地上で修正'}
+                          {rev.kind === 'edit' && `：${rev.note}`} · {rev.by} {fmtHMS(toDate(rev.at))}
                         </span>
+                      )}
+                    </div>
+                    {l.voided ? (
+                      <span className="col end small muted">
+                        <b>取消</b>
                       </span>
                     ) : (
-                      <button type="button" className="confirm-btn" onClick={() => confirm(r.id)}>
-                        確認
-                      </button>
+                      <>
+                        <button type="button" className="edit-btn" onClick={() => setEditing(r)}>
+                          修正
+                        </button>
+                        {ok ? (
+                          <span className="col end small ok-text">
+                            <b>確認済</b>
+                            <span className="mono tiny">
+                              {fmtHMS(toDate(l.confirmedAt))} {l.confirmedBy ?? ''}
+                            </span>
+                          </span>
+                        ) : (
+                          <button type="button" className="confirm-btn" onClick={() => confirm(r.id)}>
+                            確認
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 );
@@ -287,6 +345,9 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
           </div>
         </section>
       </main>
+
+      {qrOpen && <QrDialog onClose={() => setQrOpen(false)} />}
+      {editing && <EditDialog row={editing} onSave={saveEdit} onVoid={voidEditing} onClose={() => setEditing(null)} />}
     </div>
   );
 }

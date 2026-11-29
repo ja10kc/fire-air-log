@@ -132,7 +132,7 @@ export default function Locator({ missionId, deviceName, onExit }: Props) {
   useEffect(
     () =>
       onSnapshot(
-        query(collection(db, 'missions', missionId, 'logs'), orderBy('seq', 'desc'), limit(1)),
+        query(collection(db, 'missions', missionId, 'logs'), orderBy('sentAt', 'desc'), limit(1)),
         { includeMetadataChanges: true },
         (snap) => {
           const d = snap.docs[0];
@@ -241,7 +241,7 @@ export default function Locator({ missionId, deviceName, onExit }: Props) {
                 <span>
                   最新ログ <b className="mono">#{latestLog.log.seq} · {fmtHMS(toDate(latestLog.log.sentAt))}</b>
                 </span>
-                <b>{latestLog.pending ? '送信中' : latestLog.log.status === 'confirmed' ? '地上確認済' : '地上未確認'}</b>
+                <b>{latestLog.log.voided ? '取消' : latestLog.pending ? '送信中' : latestLog.log.status === 'confirmed' ? '地上確認済' : '地上未確認'}</b>
               </div>
             )}
           </div>

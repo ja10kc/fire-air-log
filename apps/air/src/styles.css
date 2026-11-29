@@ -163,3 +163,51 @@ button:disabled { opacity: 0.45; cursor: default; }
   .pm-btn { height: 88px; }
   .send-btn { height: 100px; }
 }
+
+/* 2段階送信 */
+.send-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; height: 88px; }
+.send-cancel { border: 2px solid var(--line2); border-radius: 16px; background: var(--panel2); font-size: 24px; font-weight: 800; }
+.send-confirm { border: 0; border-radius: 16px; background: var(--green); color: #04140a; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 6px 0 #146b34; }
+.send-confirm .send-main { font-size: 28px; }
+.send-confirm:disabled { opacity: 0.6; }
+
+/* ログのカード：取消・修正 */
+.log-card { position: relative; -webkit-touch-callout: none; }
+.log-card.is-voided { background: #161b23; border-color: #4b5563; opacity: 0.6; }
+.log-card.is-voided .log-n, .log-card.is-voided .log-val { text-decoration: line-through; }
+.is-voided .log-badge { background: #4b5563; color: var(--text); }
+.log-orig { display: block; font-size: 11px; font-weight: 700; opacity: 0.8; }
+.log-note { grid-column: 1 / -1; font-size: 12px; color: #ffe1ad; padding-bottom: 2px; }
+.is-confirmed .log-note { color: #b6f5cc; }
+
+/* 修正画面 */
+.modal-back { position: fixed; inset: 0; z-index: 20; background: rgba(5, 7, 10, 0.8); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.modal { width: 100%; max-width: 720px; background: var(--panel); border: 2px solid var(--line2); border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.modal-title { font-size: 24px; font-weight: 900; }
+.edit-grid { display: grid; grid-template-columns: 110px 96px 1fr 96px; align-items: center; gap: 10px; }
+.edit-label { font-size: 17px; font-weight: 700; }
+.edit-val { text-align: center; font-size: 40px; font-weight: 800; }
+.edit-diff { font-size: 15px; color: #ffe1ad; min-height: 20px; }
+.modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.btn-void { height: 72px; border: 2px solid var(--muted); border-radius: 14px; background: transparent; font-size: 20px; font-weight: 800; }
+.btn-void.is-armed { border-color: #ef4444; background: #3b1212; color: #fecaca; }
+.btn-save { height: 72px; border: 0; border-radius: 14px; background: var(--blue); color: #fff; font-size: 22px; font-weight: 900; }
+.btn-close { height: 52px; border: 1px solid var(--line2); border-radius: 12px; background: var(--panel2); color: var(--text2); font-size: 17px; font-weight: 700; }
+
+/* 操縦士名 */
+.pilot-btn { text-align: left; min-width: 170px; font-weight: 700; }
+.pilot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-height: 50vh; overflow-y: auto; }
+.pilot-choice { min-height: 64px; padding: 0 14px; background: var(--bg); border: 2px solid var(--line2); border-radius: 12px; font-size: 20px; font-weight: 700; text-align: left; }
+.pilot-choice.is-active { background: var(--text); color: var(--bg); border-color: var(--text); }
+.pilot-item { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 12px; background: var(--bg); border: 1px solid var(--line2); border-radius: 10px; font-size: 17px; }
+.btn-danger { background: #3b1212; border-color: #ef4444; color: #fecaca; }
+
+/* 時刻の変更 */
+.time-btn { background: transparent; border: 0; padding: 0; text-align: left; text-decoration: underline dotted; text-underline-offset: 4px; }
+.time-big { text-align: center; font-size: 72px; font-weight: 800; letter-spacing: 0.04em; }
+.time-adjust { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.time-adjust .pm-btn { height: 72px; font-size: 18px; }
+
+/* ホーム画面への追加の案内（Safari のタブで開いたときだけ） */
+.install-hint { position: sticky; top: 0; z-index: 30; display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); background: #3a2a0e; color: #ffe1ad; border-bottom: 2px solid var(--orange); font-size: 14px; line-height: 1.6; }
+.install-hint b { color: #fff; font-size: 16px; }

@@ -82,3 +82,29 @@ button:disabled { opacity: 0.45; cursor: default; }
 .log-sub { opacity: 0.8; }
 .confirm-btn { height: 56px; padding: 0 24px; background: var(--green); color: #04140a; border: 0; border-radius: 10px; font-size: 20px; font-weight: 900; }
 .ok-text { color: #8ef0b2; }
+
+/* 修正・取消 */
+.log-row.is-voided { background: #161b23; border-color: #4b5563; opacity: 0.6; }
+.log-row.is-voided .log-n, .log-row.is-voided .log-main { text-decoration: line-through; }
+.log-orig { display: block; font-size: 11px; font-weight: 700; opacity: 0.8; }
+.log-note { color: #b6f5cc; }
+.log-note.by-air { color: #ffe1ad; font-weight: 700; }
+.edit-btn { height: 40px; padding: 0 14px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; font-size: 14px; font-weight: 700; }
+.modal-back { position: fixed; inset: 0; z-index: 1000; background: rgba(5, 7, 10, 0.75); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.modal { width: 100%; max-width: 640px; background: var(--panel); border: 1px solid var(--line2); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.modal-title { font-size: 20px; }
+.edit-grid { display: grid; grid-template-columns: 140px 72px 1fr 72px; align-items: center; gap: 8px; }
+.edit-input { height: 44px; font-size: 22px; text-align: center; background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; }
+.edit-diff { color: #ffe1ad; min-height: 20px; }
+.btn-primary { background: #1e6fd9; border-color: #1e6fd9; color: #fff; }
+.btn-danger { background: #3b1212; border-color: #ef4444; color: #fecaca; }
+
+/* iPad接続用QR */
+.btn-qr { background: #13233d; border-color: #3b82f6; color: #dce7ff; }
+.qr-modal { max-width: 760px; }
+.qr-body { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.qr-box { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; background: #fff; border-radius: 12px; }
+.qr-box .muted { color: #555; width: 300px; height: 300px; display: flex; align-items: center; justify-content: center; }
+.qr-url { color: #333; }
+.qr-steps { flex: 1 1 280px; margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; line-height: 1.7; }
+.qr-steps b { color: #ffc266; }

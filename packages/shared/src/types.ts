@@ -29,8 +29,23 @@ export interface Fix {
   capturedAt: Timestamp;
 }
 
+/** 修正・取消の記録（ログに追記していく。消したり書き換えたりはしない） */
+export interface Revision {
+  /** 修正した時刻（端末の時計） */
+  at: Timestamp;
+  /** 修正した端末・担当の名前 */
+  by: string;
+  role: MemberRole;
+  kind: 'edit' | 'void';
+  /** 例：「高度 100→120ft、散水量 300→350L」「取消」 */
+  note: string;
+}
+
 export interface Log {
+  /** 表示する散水回数。取消があると、後ろのログは番号を詰める */
   seq: number;
+  /** 送信したときの番号（番号を詰めても変わらない）。古いデータには無い */
+  originalSeq?: number;
   altitude: { value: number; unit: 'ft' | 'm' };
   altitudeFt: number;
   volumeL: number;
@@ -41,6 +56,9 @@ export interface Log {
   confirmedAt: Timestamp | null;
   confirmedBy: string | null;
   deviceId: string;
+  /** 取消したログ。集計に含めず、番号も振らない */
+  voided?: boolean;
+  revisions?: Revision[];
 }
 
 export interface Position extends Fix {

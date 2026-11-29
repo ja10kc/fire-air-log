@@ -14,12 +14,14 @@
     "@fal/shared": "*",
     "firebase": "^12.0.0",
     "leaflet": "^1.9.4",
+    "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
     "@types/leaflet": "^1.9.12",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   doc,
   onSnapshot,
@@ -14,6 +16,11 @@ import {
 import {
   ageSeconds,
   db,
+  editLog,
+  isActive,
+  lastRevision,
+  originalSeqOf,
+  voidLog,
   fmtHM,
   fmtHMS,
   fmtLatLon,
@@ -32,6 +39,9 @@ import {
   type TimeKey,
 } from '@fal/shared';
 import Header from '../components/Header';
+import EditLogDialog from '../components/EditLogDialog';
+import PilotDialog from '../components/PilotDialog';
+import TimeDialog from '../components/TimeDialog';
 
 interface Props {
   missionId: string;
@@ -61,6 +71,12 @@ const VOL_STEP = 50;
 const TIME_KEYS: TimeKey[] = ['takeoff', 'arrive', 'depart', 'land'];
 /** 新しい出動を始めたときの初期値 */
 const DEFAULT_COUNTERS: Counters = { count: 1, unit: 'ft', alt: 100, vol: 300 };
+/** 2段階送信：確定ボタンを押せる秒数 */
+const ARM_SECONDS = 3;
+/** 2段階送信：1回目の押下から確定ボタンが押せるようになるまで（ミリ秒）。振動による2度押しを防ぐ */
+const ARM_GUARD_MS = 400;
+/** ログのカードを長押しして修正画面を開くまで（ミリ秒） */
+const LONG_PRESS_MS = 600;
 /** この秒数より古い位置は GPS 推定に使わない */
 const EST_MAX_AGE_SEC = 60;
 /** 地表標高の誤差の見込み（m）。推定値の「±」に加える */
@@ -94,11 +110,18 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [locator, setLocator] = useState<Device | null>(null);
   const [c, setC] = usePersistedState<Counters>(`fal.input.${missionId}`, DEFAULT_COUNTERS);
-  const [pilot, setPilot] = useState('');
   const [site, setSite] = useState('');
-  const [pilots, setPilots] = usePersistedState<string[]>('fal.pilots', []);
+  const [pilots, setPilots] = useState<string[]>([]);
+  const [pilotOpen, setPilotOpen] = useState(false);
+  const [timeKey, setTimeKey] = useState<TimeKey | null>(null);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(false);
+  const [armLeft, setArmLeft] = useState(0);
+  const [armReady, setArmReady] = useState(false);
+  const [editing, setEditing] = useState<LogRow | null>(null);
+  const armTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastActiveMax = useRef<number | null>(null);
   const [ground, setGround] = useState<Ground | null>(null);
   const lastGroundFetch = useRef<{ lat: number; lon: number; at: number } | null>(null);
   const infoLoaded = useRef(false);
@@ -115,7 +138,6 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
           setMission(m);
           if (!infoLoaded.current) {
             infoLoaded.current = true;
-            setPilot(m.pilot ?? '');
             setSite(m.site ?? '');
           }
         },
@@ -128,7 +150,8 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
   useEffect(
     () =>
       onSnapshot(
-        query(logsCol, orderBy('seq', 'desc')),
+        // 取消したログは番号が重なることがあるので、送信時刻の新しい順に並べる
+        query(logsCol, orderBy('sentAt', 'desc')),
         { includeMetadataChanges: true },
         (snap) => {
           const rows: LogRow[] = snap.docs.map((d) => ({
@@ -137,12 +160,16 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
             pending: d.metadata.hasPendingWrites,
           }));
           setLogs(rows);
+          const max = rows.filter((r) => isActive(r.data)).reduce((m, r) => Math.max(m, r.data.seq), 0);
           // 再インストール時などに、次の散水回数をサーバー上の最大値に合わせる（初回のみ）
           if (!countSynced.current && !snap.metadata.fromCache) {
             countSynced.current = true;
-            const max = rows.reduce((m, r) => Math.max(m, r.data.seq), 0);
             setC((prev) => (prev.count <= max ? { ...prev, count: max + 1 } : prev));
+          } else if (lastActiveMax.current !== null && max !== lastActiveMax.current) {
+            // 送信・取消（番号詰め）で番号が変わったら、次の散水回数を合わせる
+            setC((prev) => ({ ...prev, count: max + 1 }));
           }
+          lastActiveMax.current = max;
         },
         (err) => setError(`ログを読み込めません（${err.code}）`),
       ),
@@ -184,16 +211,31 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
     return () => ctrl.abort();
   }, [lpLat, lpLon]);
 
-  const saveInfo = (field: 'pilot' | 'site', value: string) => {
-    updateDoc(missionRef, { [field]: value.trim() }).catch((err) => setError(`保存できません（${err.code}）`));
-    if (field === 'pilot' && value.trim() && !pilots.includes(value.trim())) {
-      setPilots([value.trim(), ...pilots].slice(0, 20));
-    }
+  // 登録済みの操縦士名（全端末で共通）
+  const pilotsRef = useMemo(() => doc(db, 'config', 'pilots'), []);
+  useEffect(
+    () =>
+      onSnapshot(pilotsRef, (snap) => {
+        const names = (snap.data()?.names as string[] | undefined) ?? [];
+        setPilots([...names].sort((a, b) => a.localeCompare(b, 'ja')));
+      }),
+    [pilotsRef],
+  );
+  const addPilot = (name: string) => {
+    setDoc(pilotsRef, { names: arrayUnion(name) }, { merge: true }).catch((err) => setError(`登録できません（${err.code}）`));
+  };
+  const removePilot = (name: string) => {
+    setDoc(pilotsRef, { names: arrayRemove(name) }, { merge: true }).catch((err) => setError(`削除できません（${err.code}）`));
   };
 
-  const stamp = (k: TimeKey) => {
-    updateDoc(missionRef, { [`times.${k}`]: Timestamp.now() }).catch((err) => setError(`保存できません（${err.code}）`));
+  const saveInfo = (field: 'pilot' | 'site', value: string) => {
+    updateDoc(missionRef, { [field]: value.trim() }).catch((err) => setError(`保存できません（${err.code}）`));
   };
+
+  const setTime = (k: TimeKey, d: Date | null) => {
+    updateDoc(missionRef, { [`times.${k}`]: d ? Timestamp.fromDate(d) : null }).catch((err) => setError(`保存できません（${err.code}）`));
+  };
+  const stamp = (k: TimeKey) => setTime(k, new Date());
 
   const setAlt = (v: number) => setC((p) => ({ ...p, alt: Math.max(0, Math.min(ALT_MAX[p.unit], v)) }));
   const setVol = (v: number) => setC((p) => ({ ...p, vol: Math.max(0, Math.min(5000, v)) }));
@@ -210,6 +252,7 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
     const fresh = lp && (ageSeconds(lp.capturedAt, Date.now()) ?? Infinity) <= 60;
     const log = {
       seq: c.count,
+      originalSeq: c.count,
       altitude: { value: c.alt, unit: c.unit },
       altitudeFt: c.unit === 'ft' ? c.alt : Math.round(mToFt(c.alt)),
       volumeL: c.vol,
@@ -224,15 +267,66 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
     // 送信IDを端末で決めるので、再送されても二重登録にならない。通信断でも待たずに次へ進む
     setDoc(doc(logsCol, crypto.randomUUID()), log).catch((err) => setError(`ログを送信できません（${err.code}）`));
     setC((p) => ({ ...p, count: p.count + 1 }));
-    // 振動で2回押してしまうのを防ぐ
     setCooldown(true);
     setTimeout(() => setCooldown(false), 1500);
   };
 
-  const sentCount = logs.length;
-  const totalVol = logs.reduce((s, r) => s + (r.data.volumeL ?? 0), 0);
-  const pendingCount = logs.filter((r) => !r.pending && r.data.status === 'sent').length;
-  const confirmedCount = logs.filter((r) => r.data.status === 'confirmed').length;
+  // 2段階送信：1回目で確定ボタンを出し、3秒以内に確定ボタンを押すと送信
+  const guardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disarm = () => {
+    if (armTimer.current) clearInterval(armTimer.current);
+    if (guardTimer.current) clearTimeout(guardTimer.current);
+    armTimer.current = null;
+    guardTimer.current = null;
+    setArmLeft(0);
+    setArmReady(false);
+  };
+  const arm = () => {
+    if (cooldown) return;
+    disarm();
+    let left = ARM_SECONDS;
+    setArmLeft(left);
+    guardTimer.current = setTimeout(() => setArmReady(true), ARM_GUARD_MS);
+    armTimer.current = setInterval(() => {
+      left -= 1;
+      if (left <= 0) disarm();
+      else setArmLeft(left);
+    }, 1000);
+  };
+  const confirmSend = () => {
+    if (!armReady) return;
+    disarm();
+    send();
+  };
+  useEffect(() => () => disarm(), []);
+
+  // ログのカードを長押しすると修正画面を開く
+  const pressStart = (r: LogRow) => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    if (r.data.voided) return;
+    pressTimer.current = setTimeout(() => setEditing(r), LONG_PRESS_MS);
+  };
+  const pressEnd = () => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+  const actor = { name: deviceName, role: 'air' as const };
+  const saveEdit = (alt: number, vol: number) => {
+    if (!editing) return;
+    editLog(missionId, editing, alt, vol, actor)?.catch((err) => setError(`修正を送れません（${err.code}）`));
+    setEditing(null);
+  };
+  const voidEditing = () => {
+    if (!editing) return;
+    voidLog(missionId, editing, logs, actor)?.catch((err) => setError(`取消を送れません（${err.code}）`));
+    setEditing(null);
+  };
+
+  const active = logs.filter((r) => isActive(r.data));
+  const sentCount = active.length;
+  const totalVol = active.reduce((s, r) => s + (r.data.volumeL ?? 0), 0);
+  const pendingCount = active.filter((r) => !r.pending && r.data.status === 'sent').length;
+  const confirmedCount = active.filter((r) => r.data.status === 'confirmed').length;
   const partnerAge = ageSeconds(locator?.lastSeenAt, now);
 
   // GPS推定の散水高度 ＝ GPS高度（平均海面から）− 地表の標高
@@ -281,19 +375,9 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
           <div className="row gap-10">
             <label className="row gap-8 small">
               操縦士名
-              <input
-                className="field field-sm"
-                list="pilot-list"
-                value={pilot}
-                onChange={(e) => setPilot(e.target.value)}
-                onBlur={() => saveInfo('pilot', pilot)}
-                placeholder="選択または入力"
-              />
-              <datalist id="pilot-list">
-                {pilots.map((p) => (
-                  <option key={p} value={p} />
-                ))}
-              </datalist>
+              <button type="button" className={`field field-sm pilot-btn ${mission?.pilot ? '' : 'muted'}`} onClick={() => setPilotOpen(true)}>
+                {mission?.pilot || '選択…'} ▾
+              </button>
             </label>
             <label className="row gap-8 small grow">
               場所（現場名）
@@ -313,7 +397,14 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
                 <div key={k} className="time-cell">
                   <span className="time-label">{TIME_LABELS[k]}</span>
                   <div className="row between gap-6">
-                    <span className={`time-value mono ${d ? '' : 'muted'}`}>{fmtHM(d)}</span>
+                    <button
+                      type="button"
+                      className={`time-value time-btn mono ${d ? '' : 'muted'}`}
+                      onClick={() => setTimeKey(k)}
+                      aria-label={`${TIME_LABELS[k]}を変更`}
+                    >
+                      {fmtHM(d)}
+                    </button>
                     <button type="button" className="btn-small" onClick={() => stamp(k)} aria-label={`${TIME_LABELS[k]}に現在時刻を入力`}>
                       現在
                     </button>
@@ -418,13 +509,28 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
           </div>
         </div>
 
-        <button type="button" className={`send-btn ${cooldown ? 'is-cooldown' : ''}`} onClick={send} disabled={cooldown}>
-          <span className="send-main">{cooldown ? '送信しました' : 'ログ追加・送信'}</span>
-          <span className="send-sub mono">
-            #{c.count} · {c.alt}
-            {c.unit} · {c.vol}L → 基地PC
-          </span>
-        </button>
+        {armLeft === 0 ? (
+          <button type="button" className={`send-btn ${cooldown ? 'is-cooldown' : ''}`} onClick={arm} disabled={cooldown}>
+            <span className="send-main">{cooldown ? '送信しました' : 'ログ追加・送信'}</span>
+            <span className="send-sub mono">
+              #{c.count} · {c.alt}
+              {c.unit} · {c.vol}L → 基地PC
+            </span>
+          </button>
+        ) : (
+          <div className="send-row">
+            <button type="button" className="send-cancel" onClick={disarm}>
+              キャンセル
+            </button>
+            <button type="button" className="send-confirm" onClick={confirmSend} disabled={!armReady}>
+              <span className="send-main">送信を確定（{armLeft}）</span>
+              <span className="send-sub mono">
+                #{c.count} · {c.alt}
+                {c.unit} · {c.vol}L
+              </span>
+            </button>
+          </div>
+        )}
         {error && (
           <p className="warn-text" role="alert" onClick={() => setError('')}>
             {error}（タップで閉じる）
@@ -436,7 +542,7 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
         <div className="logs-head">
           <span className="row gap-10">
             <b>散水ログ</b>
-            <span className="small muted">新しい順</span>
+            <span className="small muted">新しい順 · カードを長押しで修正・取消</span>
           </span>
           <span className="row gap-8 small">
             <span className="badge badge-pending">未確認 {pendingCount}</span>
@@ -446,39 +552,59 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
         <div className="log-list">
           {logs.length === 0 && <div className="empty">まだログはありません。「ログ追加・送信」で記録します。</div>}
           {logs.map((r) => {
-            const state = r.pending ? 'sending' : r.data.status === 'confirmed' ? 'confirmed' : 'pending';
-            const pos = r.data.position;
+            const l = r.data;
+            const state = l.voided ? 'voided' : r.pending ? 'sending' : l.status === 'confirmed' ? 'confirmed' : 'pending';
+            const pos = l.position;
+            const rev = lastRevision(l);
+            const orig = originalSeqOf(l);
             return (
-              <div key={r.id} className={`log-card is-${state}`}>
-                <span className="log-n mono">#{r.data.seq}</span>
+              <div
+                key={r.id}
+                className={`log-card is-${state}`}
+                onPointerDown={() => pressStart(r)}
+                onPointerUp={pressEnd}
+                onPointerLeave={pressEnd}
+                onPointerCancel={pressEnd}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                <span className="log-n mono">
+                  #{l.seq}
+                  {orig !== l.seq && <span className="log-orig">元#{orig}</span>}
+                </span>
                 <span className="log-cell">
                   <span className="log-label">送信時刻</span>
-                  <span className="log-val mono">{fmtHMS(toDate(r.data.sentAt))}</span>
+                  <span className="log-val mono">{fmtHMS(toDate(l.sentAt))}</span>
                   <span className="log-pos mono">{pos ? fmtLatLon(pos.lat, pos.lon) : '位置なし'}</span>
                 </span>
                 <span className="log-cell">
                   <span className="log-label">高度</span>
                   <span className="log-val mono">
-                    {r.data.altitude.value} {r.data.altitude.unit}
+                    {l.altitude.value} {l.altitude.unit}
                   </span>
                 </span>
                 <span className="log-cell">
                   <span className="log-label">散水量</span>
-                  <span className="log-val mono">{r.data.volumeL.toLocaleString()} L</span>
+                  <span className="log-val mono">{l.volumeL.toLocaleString()} L</span>
                 </span>
                 <span className="log-badge">
+                  {state === 'voided' && (
+                    <>
+                      <b>取消</b>
+                      <span className="tiny">{rev ? `${rev.by} · ${fmtHMS(toDate(rev.at))}` : ''}</span>
+                    </>
+                  )}
                   {state === 'confirmed' && (
                     <>
                       <b>✓ 地上確認済</b>
                       <span className="tiny mono">
-                        {fmtHMS(toDate(r.data.confirmedAt))} {r.data.confirmedBy ?? ''}
+                        {fmtHMS(toDate(l.confirmedAt))} {l.confirmedBy ?? ''}
                       </span>
                     </>
                   )}
                   {state === 'pending' && (
                     <>
                       <b>地上未確認</b>
-                      <span className="tiny">送信済・確認待ち</span>
+                      <span className="tiny">{rev ? '修正済・確認待ち' : '送信済・確認待ち'}</span>
                     </>
                   )}
                   {state === 'sending' && (
@@ -488,11 +614,44 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
                     </>
                   )}
                 </span>
+                {rev && rev.kind === 'edit' && (
+                  <span className="log-note">
+                    {rev.role === 'base' ? '地上で修正' : '修正あり'}：{rev.note}
+                  </span>
+                )}
               </div>
             );
           })}
         </div>
       </section>
+
+      {pilotOpen && (
+        <PilotDialog
+          names={pilots}
+          current={mission?.pilot ?? ''}
+          onPick={(name) => {
+            saveInfo('pilot', name);
+            setPilotOpen(false);
+          }}
+          onAdd={addPilot}
+          onRemove={removePilot}
+          onClose={() => setPilotOpen(false)}
+        />
+      )}
+      {timeKey && (
+        <TimeDialog
+          label={TIME_LABELS[timeKey]}
+          value={toDate(mission?.times?.[timeKey] ?? null)}
+          onSave={(d) => {
+            setTime(timeKey, d);
+            setTimeKey(null);
+          }}
+          onClose={() => setTimeKey(null)}
+        />
+      )}
+      {editing && (
+        <EditLogDialog row={editing} onSave={saveEdit} onVoid={voidEditing} onClose={() => setEditing(null)} />
+      )}
     </div>
   );
 }

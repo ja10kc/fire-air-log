@@ -1,4 +1,4 @@
-import { fmtDate, fmtHM, fmtHMS, toDate, type Log, type Mission } from '@fal/shared';
+import { fmtDate, fmtHM, fmtHMS, originalSeqOf, toDate, type Log, type Mission } from '@fal/shared';
 
 const esc = (v: unknown) => {
   const s = v === null || v === undefined ? '' : String(v);
@@ -17,12 +17,13 @@ export function downloadCsv(mission: Mission, logs: Log[]): void {
     ['離脱', fmtHM(toDate(mission.times?.depart))],
     ['空港着陸', fmtHM(toDate(mission.times?.land))],
     [],
-    ['散水回数', '送信時刻', '受信時刻', '高度', '単位', '高度(ft)', '散水量(L)', '緯度', '経度', '状態', '確認時刻', '確認者'],
+    ['散水回数', '元の番号', '送信時刻', '受信時刻', '高度', '単位', '高度(ft)', '散水量(L)', '緯度', '経度', '状態', '確認時刻', '確認者', '修正・取消の履歴'],
   ];
   const rows = [...logs]
-    .sort((a, b) => a.seq - b.seq)
+    .sort((a, b) => (toDate(a.sentAt)?.getTime() ?? 0) - (toDate(b.sentAt)?.getTime() ?? 0))
     .map((l) => [
-      l.seq,
+      l.voided ? '' : l.seq,
+      originalSeqOf(l),
       fmtHMS(toDate(l.sentAt)),
       fmtHMS(toDate(l.receivedAt)),
       l.altitude.value,
@@ -31,9 +32,10 @@ export function downloadCsv(mission: Mission, logs: Log[]): void {
       l.volumeL,
       l.position?.lat ?? '',
       l.position?.lon ?? '',
-      l.status === 'confirmed' ? '確認済' : '未確認',
+      l.voided ? '取消' : l.status === 'confirmed' ? '確認済' : '未確認',
       fmtHMS(toDate(l.confirmedAt)),
       l.confirmedBy ?? '',
+      (l.revisions ?? []).map((r) => `${fmtHMS(toDate(r.at))} ${r.by}（${r.role === 'air' ? '機上' : '基地'}）${r.note}`).join(' / '),
     ]);
   const text = '﻿' + [...head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
   const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
