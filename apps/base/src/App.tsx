@@ -9,7 +9,8 @@ type View = { kind: 'start' } | { kind: 'fire' } | { kind: 'history'; missionId:
 
 export default function App() {
   const auth = useAuthState();
-  const current = useCurrentMission();
+  // ログインと台帳の確認が済んでから、今の出動の監視を始める
+  const current = useCurrentMission(auth.member ? auth.user?.uid : null);
   const [view, setView] = useState<View>({ kind: 'start' });
 
   if (auth.loading) return <div className="splash">読み込み中…</div>;

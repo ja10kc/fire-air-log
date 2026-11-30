@@ -24,33 +24,55 @@ export interface CurrentMission {
   mission: Mission | null;
 }
 
-/** 今の出動を監視する。出動が始まる・終わると自動で切り替わる */
-export function useCurrentMission(): CurrentMission {
+/**
+ * 今の出動を監視する。出動が始まる・終わると自動で切り替わる。
+ * userId にはログイン済み（members に登録済み）のときだけ値を渡す。
+ * ログイン前に監視を始めると権限エラーで監視が止まってしまうため。
+ */
+export function useCurrentMission(userId: string | null | undefined): CurrentMission {
   const [missionId, setMissionId] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState(true);
   const [mission, setMission] = useState<Mission | null>(null);
+  /** 監視がエラーで止まったときに、張り直すための番号 */
+  const [retry, setRetry] = useState(0);
 
-  useEffect(
-    () =>
-      onSnapshot(
-        currentRef(),
-        (snap) => {
-          const v = snap.data() as CurrentState | undefined;
-          setMissionId(v?.missionId ?? null);
-          setLoadingId(false);
-        },
-        () => setLoadingId(false),
-      ),
-    [],
-  );
+  useEffect(() => {
+    if (!userId) {
+      setMissionId(null);
+      setLoadingId(true);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsub = onSnapshot(
+      currentRef(),
+      (snap) => {
+        const v = snap.data() as CurrentState | undefined;
+        setMissionId(v?.missionId ?? null);
+        setLoadingId(false);
+      },
+      () => {
+        // 一時的なエラーでも監視が止まったままにならないよう、5秒後に張り直す
+        setLoadingId(false);
+        timer = setTimeout(() => setRetry((n) => n + 1), 5000);
+      },
+    );
+    return () => {
+      unsub();
+      if (timer) clearTimeout(timer);
+    };
+  }, [userId, retry]);
 
   useEffect(() => {
     setMission(null);
-    if (!missionId) return;
-    return onSnapshot(doc(db, 'missions', missionId), (snap) =>
-      setMission(snap.exists() ? (snap.data({ serverTimestamps: 'estimate' }) as Mission) : null),
+    if (!userId || !missionId) return;
+    return onSnapshot(
+      doc(db, 'missions', missionId),
+      (snap) => setMission(snap.exists() ? (snap.data({ serverTimestamps: 'estimate' }) as Mission) : null),
+      () => {
+        /* 読めないときは出動情報なしで続ける */
+      },
     );
-  }, [missionId]);
+  }, [userId, missionId, retry]);
 
   // 終了済みの出動を指していたら待機中として扱う（念のため）
   const active = missionId && !(mission && mission.status === 'closed') ? missionId : null;

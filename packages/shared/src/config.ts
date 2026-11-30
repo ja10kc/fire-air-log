@@ -9,7 +9,7 @@ export const firebaseConfig = {
   appId: '1:749508324522:web:f1692d5b44478eef68b4d3',
 };
 
-export const APP_VERSION = '0.1.1';
+export const APP_VERSION = '0.1.2';
 
 /** iPad アプリの公開URL（基地PCの接続用QRコードに使う） */
 export const AIR_APP_URL = 'https://ja10kc.github.io/fire-air-log/';

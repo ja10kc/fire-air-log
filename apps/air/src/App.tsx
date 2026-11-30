@@ -11,7 +11,8 @@ export default function App() {
   const auth = useAuthState();
   // 役割は最初の1回だけ選び、端末内に保存する
   const [role, setRole] = usePersistedState<AirRole | null>('fal.role', null);
-  const current = useCurrentMission();
+  // ログインと台帳の確認が済んでから、今の出動の監視を始める
+  const current = useCurrentMission(auth.member ? auth.user?.uid : null);
 
   if (auth.loading) return <div className="splash">読み込み中…</div>;
   if (!auth.user) return <Login title="空中消火ログ（機上）" />;
