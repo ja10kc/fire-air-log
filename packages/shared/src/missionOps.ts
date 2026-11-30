@@ -69,19 +69,37 @@ export function missionLabel(m: Mission | null | undefined): string {
  * 出動を開始する。終了し忘れた出動があれば、先に自動で終了扱いにする。
  * 呼び名は「11月30日 第1回」（その日の何回目か）。
  */
-export async function startMission(by: string): Promise<string> {
+/** 指定時間で打ち切る（通信が不安定なときに画面が止まらないように） */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+export async function startMission(byName: string | null | undefined): Promise<string> {
+  const by = (byName ?? '').trim() || '不明な端末';
   const now = new Date();
   const dayKey = fmtDate(now);
   let dayNo = 1;
   try {
-    const snap = await getDocs(query(collection(db, 'missions'), where('dayKey', '==', dayKey)));
+    const snap = await withTimeout(getDocs(query(collection(db, 'missions'), where('dayKey', '==', dayKey))), 4000);
     dayNo = snap.size + 1;
   } catch {
-    /* 通信できないときは第1回として始める */
+    /* 通信できない・時間がかかるときは第1回として始める */
   }
   let prevId: string | null = null;
   try {
-    const cur = await getDoc(currentRef());
+    const cur = await withTimeout(getDoc(currentRef()), 4000);
     prevId = (cur.data() as CurrentState | undefined)?.missionId ?? null;
   } catch {
     /* 読めないときは前の出動の自動終了を省く */
@@ -114,7 +132,8 @@ export async function startMission(by: string): Promise<string> {
 }
 
 /** 出動を終了して、全端末を待機中に戻す */
-export function endMission(missionId: string, by: string): Promise<void> {
+export function endMission(missionId: string, byName: string): Promise<void> {
+  const by = (byName ?? '').trim() || '不明な端末';
   const batch = writeBatch(db);
   batch.update(doc(db, 'missions', missionId), { status: 'closed', endedAt: serverTimestamp() });
   batch.set(currentRef(), { missionId: null, updatedAt: serverTimestamp(), by });

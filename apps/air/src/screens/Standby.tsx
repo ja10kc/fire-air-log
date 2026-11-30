@@ -21,7 +21,15 @@ export default function Standby({ role, deviceName, onChangeRole }: Props) {
   const [armLeft, setArmLeft] = useState(0);
   const [armReady, setArmReady] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
   const timers = useRef<{ iv?: ReturnType<typeof setInterval>; to?: ReturnType<typeof setTimeout> }>({});
+  const stuckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (stuckTimer.current) clearTimeout(stuckTimer.current);
+    },
+    [],
+  );
 
   const disarm = () => {
     clearInterval(timers.current.iv);
@@ -45,9 +53,22 @@ export default function Standby({ role, deviceName, onChangeRole }: Props) {
   const confirm = async () => {
     if (!armReady) return;
     disarm();
+    setError('');
     setStarting(true);
-    await startMission(deviceName);
-    // 出動が始まると、アプリ全体が自動で出動中の画面に切り替わる
+    // 15秒たっても切り替わらなければ、ボタンに戻す（画面が止まったままにしない）
+    if (stuckTimer.current) clearTimeout(stuckTimer.current);
+    stuckTimer.current = setTimeout(() => {
+      setStarting(false);
+      setError('出動中に切り替わりませんでした。通信を確認して、もう一度押してください。');
+    }, 15_000);
+    try {
+      await startMission(deviceName);
+      // 出動が始まると、アプリ全体が自動で出動中の画面に切り替わる
+    } catch (err) {
+      if (stuckTimer.current) clearTimeout(stuckTimer.current);
+      setStarting(false);
+      setError(`出動を開始できません（${(err as { code?: string; message?: string }).code ?? (err as Error).message}）`);
+    }
   };
 
   return (
@@ -95,6 +116,11 @@ export default function Standby({ role, deviceName, onChangeRole }: Props) {
                   <span className="send-main">出動開始を確定（{armLeft}）</span>
                 </button>
               </div>
+            )}
+            {error && (
+              <p className="warn-text" role="alert">
+                {error}
+              </p>
             )}
             <p className="standby-note">
               「出動開始」→「出動開始を確定」の2回押しで始まります。位置送信端末と基地PCは自動で出動中に切り替わります。基地PCから開始することもできます。
