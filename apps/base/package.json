@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@fal/shared": "*",
+    "@tauri-apps/api": "^2.0.0",
     "firebase": "^12.0.0",
     "leaflet": "^1.9.4",
     "qrcode": "^1.5.4",

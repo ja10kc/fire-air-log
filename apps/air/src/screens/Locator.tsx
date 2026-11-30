@@ -6,6 +6,7 @@ import {
   db,
   fmtHMS,
   getDeviceId,
+  missionLabel,
   msToKt,
   toDate,
   useHeartbeat,
@@ -21,14 +22,13 @@ import Header, { useOnline } from '../components/Header';
 interface Props {
   missionId: string;
   deviceName: string;
-  onExit: () => void;
 }
 
 const INTERVALS = [5, 10, 30];
 /** この秒数より古い測位は「受信待ち」とみなす */
 const FIX_STALE_SEC = 15;
 
-export default function Locator({ missionId, deviceName, onExit }: Props) {
+export default function Locator({ missionId, deviceName }: Props) {
   const now = useNow(1000);
   const online = useOnline();
   const [interval, setIntervalSec] = usePersistedState<number>('fal.locator.interval', 5);
@@ -173,7 +173,7 @@ export default function Locator({ missionId, deviceName, onExit }: Props) {
 
   return (
     <div className="screen">
-      <Header title="位置送信端末" deviceName={deviceName} joinCode={mission?.joinCode} onExit={onExit}>
+      <Header title="位置送信端末" deviceName={deviceName} label={missionLabel(mission)}>
         <span className="row gap-6">
           <span className={`dot ${fresh ? 'dot-ok' : 'dot-warn'}`} aria-hidden="true" />
           GPS
@@ -212,6 +212,7 @@ export default function Locator({ missionId, deviceName, onExit }: Props) {
               ))}
             </div>
           </div>
+          <p className="interval-note">10時間以上の活動では、送信間隔を10秒以上にしてください（データの上限を超えないため）。</p>
           {writeError && <p className="warn-text">{writeError}</p>}
         </section>
 
@@ -246,9 +247,9 @@ export default function Locator({ missionId, deviceName, onExit }: Props) {
             )}
           </div>
           <div className="panel col gap-8 center join-box">
-            <span className="section-label">参加コード</span>
-            <span className="mono join-code">{mission?.joinCode ?? '----'}</span>
-            <span className="tiny muted">もう1台で同じ出動を選択</span>
+            <span className="section-label">出動</span>
+            <span className="join-label">{missionLabel(mission)}</span>
+            <span className="tiny muted">出動が終わると自動で送信を止めます</span>
           </div>
         </section>
 

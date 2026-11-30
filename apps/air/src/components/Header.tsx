@@ -18,16 +18,15 @@ export function useOnline(): boolean {
 interface Props {
   title: string;
   deviceName: string;
-  joinCode?: string;
-  onExit: () => void;
+  /** 出動の呼び名（例：11月30日 第1回） */
+  label?: string;
+  /** 指定すると「出動終了」ボタンを出す（散水入力端末） */
+  onEnd?: () => void;
   children?: ReactNode;
 }
 
-export default function Header({ title, deviceName, joinCode, onExit, children }: Props) {
+export default function Header({ title, deviceName, label, onEnd, children }: Props) {
   const online = useOnline();
-  const exit = () => {
-    if (window.confirm('役割選択の画面に戻りますか？（入力中の値と送信済みのログは消えません）')) onExit();
-  };
   return (
     <header className="app-header">
       <div className="row gap-10">
@@ -35,19 +34,17 @@ export default function Header({ title, deviceName, joinCode, onExit, children }
         <span className="muted mono">{deviceName}</span>
       </div>
       <div className="row gap-8 small">
-        {joinCode && (
-          <span className="pill">
-            出動 <span className="mono">{joinCode}</span>
-          </span>
-        )}
+        {label && <span className="pill pill-active">出動中 · {label}</span>}
         {children}
         <span className="row gap-6">
           <span className={`dot ${online ? 'dot-ok' : 'dot-warn'}`} aria-hidden="true" />
           {online ? '4G' : '圏外'}
         </span>
-        <button type="button" className="btn-small" onClick={exit}>
-          役割変更
-        </button>
+        {onEnd && (
+          <button type="button" className="btn-small btn-end" onClick={onEnd}>
+            出動終了
+          </button>
+        )}
       </div>
     </header>
   );

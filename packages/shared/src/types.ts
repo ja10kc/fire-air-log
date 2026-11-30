@@ -13,6 +13,16 @@ export interface Member {
 }
 
 export interface Mission {
+  /** 出動の呼び名（例：11月30日 第1回）。古いデータには無い */
+  label?: string;
+  /** 出動した日（YYYY-MM-DD）と、その日の何回目か */
+  dayKey?: string;
+  dayNo?: number;
+  startedAt?: Timestamp | null;
+  endedAt?: Timestamp | null;
+  /** 終了し忘れて、次の出動の開始時に自動で終了したもの */
+  autoClosed?: boolean;
+  /** 旧方式の参加コード（今は使わない） */
   joinCode: string;
   aircraft: string;
   pilot: string;
@@ -87,3 +97,10 @@ export const TIME_LABELS: Record<TimeKey, string> = {
   depart: '離脱時間',
   land: '空港着陸時間',
 };
+
+/** 今の出動（config/current）。1機体制なので出動は常に1つだけ */
+export interface CurrentState {
+  missionId: string | null;
+  updatedAt: Timestamp | null;
+  by: string;
+}

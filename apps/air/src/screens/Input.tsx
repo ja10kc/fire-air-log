@@ -17,6 +17,8 @@ import {
   ageSeconds,
   db,
   editLog,
+  endMission,
+  missionLabel,
   isActive,
   lastRevision,
   originalSeqOf,
@@ -42,11 +44,11 @@ import Header from '../components/Header';
 import EditLogDialog from '../components/EditLogDialog';
 import PilotDialog from '../components/PilotDialog';
 import TimeDialog from '../components/TimeDialog';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 interface Props {
   missionId: string;
   deviceName: string;
-  onExit: () => void;
 }
 
 interface LogRow {
@@ -98,7 +100,7 @@ interface Ground {
   ok: boolean;
 }
 
-export default function Input({ missionId, deviceName, onExit }: Props) {
+export default function Input({ missionId, deviceName }: Props) {
   const now = useNow(1000);
   useHeartbeat(missionId, 'input', deviceName);
   useWakeLock(true);
@@ -114,6 +116,8 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
   const [pilots, setPilots] = useState<string[]>([]);
   const [pilotOpen, setPilotOpen] = useState(false);
   const [timeKey, setTimeKey] = useState<TimeKey | null>(null);
+  /** 出動終了の確認（着陸時刻を入れたとき、または「出動終了」ボタン） */
+  const [endAsk, setEndAsk] = useState<null | 'landed' | 'button'>(null);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(false);
   const [armLeft, setArmLeft] = useState(0);
@@ -234,6 +238,12 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
 
   const setTime = (k: TimeKey, d: Date | null) => {
     updateDoc(missionRef, { [`times.${k}`]: d ? Timestamp.fromDate(d) : null }).catch((err) => setError(`保存できません（${err.code}）`));
+    // 空港着陸時間を入れたら、出動を終了するか確認する
+    if (k === 'land' && d) setEndAsk('landed');
+  };
+  const finishMission = () => {
+    setEndAsk(null);
+    endMission(missionId, deviceName).catch((err) => setError(`出動を終了できません（${err.code}）`));
   };
   const stamp = (k: TimeKey) => setTime(k, new Date());
 
@@ -359,7 +369,7 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
 
   return (
     <div className="screen">
-      <Header title="空中消火ログ" deviceName={deviceName} joinCode={mission?.joinCode} onExit={onExit}>
+      <Header title="空中消火ログ" deviceName={deviceName} label={missionLabel(mission)} onEnd={() => setEndAsk('button')}>
         {!locator || partnerAge === null ? (
           <span className="pill pill-warn">位置端末 未接続</span>
         ) : partnerAge <= 30 ? (
@@ -625,6 +635,19 @@ export default function Input({ missionId, deviceName, onExit }: Props) {
         </div>
       </section>
 
+      {endAsk && (
+        <ConfirmDialog
+          title="出動を終了しますか？"
+          okLabel="出動を終了する"
+          cancelLabel={endAsk === 'landed' ? 'まだ終了しない' : 'キャンセル'}
+          onOk={finishMission}
+          onCancel={() => setEndAsk(null)}
+        >
+          {endAsk === 'landed' && <p>空港着陸時間が入力されました。</p>}
+          <p>終了すると、2台のiPadと基地PCが待機中に戻ります。記録は基地PCの「過去の出動」から見られます。</p>
+          {pendingCount > 0 && <p className="warn-text">地上未確認のログが {pendingCount} 件あります。終了後も基地PCで確認できます。</p>}
+        </ConfirmDialog>
+      )}
       {pilotOpen && (
         <PilotDialog
           names={pilots}

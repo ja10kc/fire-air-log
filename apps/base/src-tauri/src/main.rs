@@ -1,22 +1,124 @@
 // リリース版ではコンソール窓を出さない
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+/// スタート画面のボタンの開き先（exe と同じ場所の launcher.json）。
+/// USB のドライブ文字が変わっても動くよう、exe の場所からの相対パスで書く。
+#[derive(Serialize, Deserialize)]
+struct LauncherConfig {
+    /// ブリーフィング（既定のブラウザで開く）
+    briefing: String,
+    /// 航空気象情報（.bat は黒い画面を出さずに実行する）
+    weather: String,
+}
+
+impl Default for LauncherConfig {
+    fn default() -> Self {
+        Self {
+            briefing: "HeliBriefing\\index.html".into(),
+            weather: "METAR\\METAR_TAF_起動.bat".into(),
+        }
+    }
+}
+
+/// exe のあるフォルダ（USB の一番上）
+fn exe_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// launcher.json を読む。無ければ既定の内容で作る
+fn load_config(dir: &Path) -> Result<LauncherConfig, String> {
+    let path = dir.join("launcher.json");
+    if !path.exists() {
+        let cfg = LauncherConfig::default();
+        if let Ok(text) = serde_json::to_string_pretty(&cfg) {
+            let _ = fs::write(&path, text);
+        }
+        return Ok(cfg);
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("launcher.json を読めません（{e}）"))?;
+    // メモ帳で保存したときに付く BOM を取り除く
+    let text = text.trim_start_matches('\u{feff}');
+    serde_json::from_str(text).map_err(|e| format!("launcher.json の書き方に誤りがあります（{e}）"))
+}
+
+/// スタート画面のボタンから呼ばれる。target は "briefing" か "weather"
+#[tauri::command]
+fn launch(target: String) -> Result<(), String> {
+    let dir = exe_dir();
+    let cfg = load_config(&dir)?;
+    let rel = match target.as_str() {
+        "briefing" => cfg.briefing,
+        "weather" => cfg.weather,
+        _ => return Err("不明なボタンです".into()),
+    };
+    let path = dir.join(&rel);
+    if !path.exists() {
+        return Err(format!(
+            "{rel} が見つかりません。USB の一番上にある launcher.json の開き先を確認してください。"
+        ));
+    }
+    open_path(&path)
+}
+
+#[cfg(windows)]
+fn open_path(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let result = if ext == "bat" || ext == "cmd" {
+        // バッチファイルは、そのフォルダで黒い画面を出さずに実行する
+        Command::new("cmd")
+            .arg("/C")
+            .arg(path)
+            .current_dir(path.parent().unwrap_or(Path::new(".")))
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+    } else {
+        // それ以外（index.html など）は、Windows の既定のアプリで開く
+        Command::new("explorer").arg(path).spawn()
+    };
+    result.map(|_| ()).map_err(|e| format!("開けませんでした（{e}）"))
+}
+
+#[cfg(not(windows))]
+fn open_path(path: &Path) -> Result<(), String> {
+    Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("開けませんでした（{e}）"))
+}
 
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![launch])
         .setup(|app| {
+            let dir = exe_dir();
+            // 初回起動時に launcher.json を用意しておく（中身はメモ帳で変更できる）
+            let _ = load_config(&dir);
+
             // ログイン状態や端末内キャッシュ（WebView2 のデータ）を、
             // exe と同じ場所（USB メモリ内）の data フォルダに保存する
-            let data_dir: PathBuf = std::env::current_exe()?
-                .parent()
-                .map(|p| p.join("data"))
-                .unwrap_or_else(|| PathBuf::from("data"));
+            let data_dir = dir.join("data");
             std::fs::create_dir_all(&data_dir)?;
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("空中消火 基地モニター")
+                .title("運航支援システム")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1024.0, 700.0)
                 .maximized(true)

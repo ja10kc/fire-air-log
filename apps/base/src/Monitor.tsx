@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { signOut } from 'firebase/auth';
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, Timestamp, updateDoc, where } from 'firebase/firestore';
 import {
   ageSeconds,
-  auth,
   db,
   editLog,
+  endMission,
+  missionLabel,
   isActive,
   lastRevision,
   originalSeqOf,
@@ -27,7 +27,6 @@ import MapView, { type Drop } from './components/MapView';
 import { beep } from './beep';
 import { downloadCsv } from './csv';
 import EditDialog from './components/EditDialog';
-import QrDialog from './components/QrDialog';
 
 interface Row<T> {
   id: string;
@@ -37,11 +36,20 @@ interface Row<T> {
 const TRACK_HOURS = 2;
 const STALE_SEC = 30;
 
-export default function Monitor({ operatorDevice }: { operatorDevice: string }) {
+interface Props {
+  operatorDevice: string;
+  missionId: string;
+  /** true：出動中（リアルタイム監視）、false：過去の出動（閲覧のみ） */
+  live: boolean;
+  onMenu: () => void;
+  onHistory: () => void;
+}
+
+export default function Monitor({ operatorDevice, missionId, live, onMenu, onHistory }: Props) {
   const now = useNow(1000);
-  useWakeLock(true);
-  const [missions, setMissions] = useState<Row<Mission>[]>([]);
-  const [selectedId, setSelectedId] = usePersistedState<string | null>('fal.base.mission', null);
+  useWakeLock(live);
+  const [mission, setMission] = useState<Mission | null>(null);
+  const [endArmed, setEndArmed] = useState(false);
   const [logs, setLogs] = useState<Row<Log>[]>([]);
   const [devices, setDevices] = useState<Row<Device>[]>([]);
   const [positions, setPositions] = useState<Position[]>([]);
@@ -50,26 +58,17 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
   /** 既に見たログと、その修正履歴の件数（新着・機上での修正の検知用） */
   const seenLogs = useRef<Map<string, number> | null>(null);
   const [editing, setEditing] = useState<Row<Log> | null>(null);
-  const [qrOpen, setQrOpen] = useState(false);
 
-  // 活動中の出動
   useEffect(
     () =>
       onSnapshot(
-        query(collection(db, 'missions'), where('status', '==', 'active')),
-        (snap) => {
-          const rows = snap.docs.map((d) => ({ id: d.id, data: d.data({ serverTimestamps: 'estimate' }) as Mission }));
-          rows.sort((a, b) => (toDate(a.data.createdAt)?.getTime() ?? 0) - (toDate(b.data.createdAt)?.getTime() ?? 0));
-          setMissions(rows);
-        },
-        (err) => setError(`出動一覧を読み込めません（${err.code}）`),
+        doc(db, 'missions', missionId),
+        (snap) => setMission(snap.exists() ? (snap.data({ serverTimestamps: 'estimate' }) as Mission) : null),
+        (err) => setError(`出動を読み込めません（${err.code}）`),
       ),
-    [],
+    [missionId],
   );
-
-  const mission = missions.find((m) => m.id === selectedId) ?? missions[0] ?? null;
-  const missionId = mission?.id ?? null;
-  useHeartbeat(missionId, 'base', operatorDevice);
+  useHeartbeat(live ? missionId : null, 'base', operatorDevice);
 
   // 選択中の出動のログ・端末・位置履歴
   useEffect(() => {
@@ -85,7 +84,7 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
         const rows = snap.docs.map((d) => ({ id: d.id, data: d.data({ serverTimestamps: 'estimate' }) as Log }));
         // 初回読み込み以降に、新しいログ、または機上での修正・取消が届いたら警告音
         const seen = seenLogs.current;
-        if (seen) {
+        if (seen && live) {
           const alert = rows.some((r) => {
             const revs = r.data.revisions?.length ?? 0;
             if (!seen.has(r.id)) return r.data.status === 'sent';
@@ -101,7 +100,8 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
     const u2 = onSnapshot(collection(db, 'missions', missionId, 'devices'), (snap) =>
       setDevices(snap.docs.map((d) => ({ id: d.id, data: d.data({ serverTimestamps: 'estimate' }) as Device }))),
     );
-    const since = Timestamp.fromMillis(Date.now() - TRACK_HOURS * 3600_000);
+    // 出動中は直近の航跡、過去の出動は全体の航跡を表示する
+    const since = Timestamp.fromMillis(live ? Date.now() - TRACK_HOURS * 3600_000 : 0);
     const u3 = onSnapshot(
       query(collection(db, 'missions', missionId, 'positions'), where('capturedAt', '>=', since), orderBy('capturedAt', 'asc')),
       (snap) => setPositions(snap.docs.map((d) => d.data({ serverTimestamps: 'estimate' }) as Position)),
@@ -111,7 +111,7 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
       u2();
       u3();
     };
-  }, [missionId]);
+  }, [missionId, live]);
 
   const confirm = (id: string) => {
     if (!missionId) return;
@@ -134,10 +134,17 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
     setEditing(null);
   };
 
-  const closeMission = () => {
-    if (!mission) return;
-    if (!window.confirm(`出動 ${mission.data.joinCode} を「活動終了」にしますか？\n終了すると一覧から消えます（記録は残ります）。`)) return;
-    updateDoc(doc(db, 'missions', mission.id), { status: 'closed' }).catch((err) => setError(`終了できません（${err.code}）`));
+  // 出動終了は2回押し（1回目で「本当に終了する」に変わり、5秒で元に戻る）
+  const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressEnd = () => {
+    if (!endArmed) {
+      setEndArmed(true);
+      if (endTimer.current) clearTimeout(endTimer.current);
+      endTimer.current = setTimeout(() => setEndArmed(false), 5000);
+      return;
+    }
+    setEndArmed(false);
+    endMission(missionId, confirmer.trim() || '基地').catch((err) => setError(`出動を終了できません（${err.code}）`));
   };
 
   const locator = devices
@@ -181,42 +188,35 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
   const totalVol = active.reduce((s, r) => s + (r.data.volumeL ?? 0), 0);
   const avgAlt = total ? Math.round(active.reduce((s, r) => s + (r.data.altitudeFt ?? 0), 0) / total) : 0;
   const cur = locator?.lastPosition ?? null;
-  const m = mission?.data;
+  const m = mission;
+  const label = missionLabel(m);
 
   return (
     <div className="page">
       <header className="topbar">
         <div className="row gap-16 wrap">
-          <span className="brand">空中消火 基地モニター</span>
-          <div className="row gap-6 wrap" role="tablist" aria-label="活動中の出動">
-            {missions.length === 0 && <span className="muted small">活動中の出動はありません（iPadで出動を作成すると表示されます）</span>}
-            {missions.map((x) => (
-              <button
-                key={x.id}
-                type="button"
-                role="tab"
-                aria-selected={x.id === missionId}
-                className={`tab ${x.id === missionId ? 'is-active' : ''}`}
-                onClick={() => setSelectedId(x.id)}
-              >
-                出動 <span className="mono">{x.data.joinCode}</span> · {x.data.aircraft || '機体未入力'}
-              </button>
-            ))}
-          </div>
+          <button type="button" className="btn-small btn-menu" onClick={onMenu}>
+            ≡ メニュー
+          </button>
+          <span className="brand">空中消火</span>
+          <span className={`pill ${live ? 'pill-active' : 'pill-gray'}`}>
+            {live ? '出動中' : '過去の出動'} · {label || '読み込み中…'}
+          </span>
         </div>
         <div className="row gap-10 wrap small">
-          <span className={`pill ${inputAge !== null && inputAge <= 60 ? 'pill-blue' : 'pill-warn'}`}>
-            散水入力端末 {input ? `${input.name} · ${inputAge !== null && inputAge <= 60 ? '接続中' : `応答なし ${inputAge ?? '-'}秒`}` : '未接続'}
-          </span>
-          <span className={`pill ${posAge !== null && posAge <= STALE_SEC ? 'pill-teal' : 'pill-warn'}`}>
-            位置送信端末 {locator ? (posAge !== null && posAge <= STALE_SEC ? `${posAge}秒前` : `更新なし ${posAge ?? '-'}秒`) : '未接続'}
-          </span>
-          <button type="button" className="btn-small btn-qr" onClick={() => setQrOpen(true)}>
-            iPad接続用QR
-          </button>
+          {live && (
+            <>
+              <span className={`pill ${inputAge !== null && inputAge <= 60 ? 'pill-blue' : 'pill-warn'}`}>
+                散水入力端末 {input ? `${input.name} · ${inputAge !== null && inputAge <= 60 ? '接続中' : `応答なし ${inputAge ?? '-'}秒`}` : '未接続'}
+              </span>
+              <span className={`pill ${posAge !== null && posAge <= STALE_SEC ? 'pill-teal' : 'pill-warn'}`}>
+                位置送信端末 {locator ? (posAge !== null && posAge <= STALE_SEC ? `${posAge}秒前` : `更新なし ${posAge ?? '-'}秒`) : '未接続'}
+              </span>
+            </>
+          )}
           <span className="clock mono">{fmtHMS(new Date(now))}</span>
-          <button type="button" className="btn-small" onClick={() => signOut(auth)}>
-            ログアウト
+          <button type="button" className="btn-small" onClick={onHistory}>
+            過去の出動
           </button>
         </div>
       </header>
@@ -255,7 +255,7 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
         </section>
 
         <section className="side" aria-label="散水ログと確認">
-          {pending.length > 0 && (
+          {live && pending.length > 0 && (
             <div className="alert" role="alert">
               <b>
                 未確認ログ {pending.length} 件{pendingEdited > 0 ? `（うち機上で修正 ${pendingEdited} 件）` : ''}
@@ -273,7 +273,8 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
           <div className="panel col gap-8">
             <div className="row between">
               <b>散水ログ（新しい順）</b>
-              <label className="row gap-6 small">
+              {!live && <span className="small muted">過去の出動のため閲覧のみ</span>}
+              <label className="row gap-6 small" hidden={!live}>
                 確認者
                 <input className="field-sm" value={confirmer} onChange={(e) => setConfirmer(e.target.value)} />
               </label>
@@ -310,6 +311,13 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
                       <span className="col end small muted">
                         <b>取消</b>
                       </span>
+                    ) : !live ? (
+                      <span className={`col end small ${ok ? 'ok-text' : 'muted'}`}>
+                        <b>{ok ? '確認済' : '未確認'}</b>
+                        <span className="mono tiny">
+                          {ok ? `${fmtHMS(toDate(l.confirmedAt))} ${l.confirmedBy ?? ''}` : ''}
+                        </span>
+                      </span>
                     ) : (
                       <>
                         <button type="button" className="edit-btn" onClick={() => setEditing(r)}>
@@ -339,14 +347,15 @@ export default function Monitor({ operatorDevice }: { operatorDevice: string }) 
             <button type="button" className="btn" disabled={!m} onClick={() => m && downloadCsv(m, logs.map((r) => r.data))}>
               CSVで出力
             </button>
-            <button type="button" className="btn btn-quiet" disabled={!m} onClick={closeMission}>
-              この出動を活動終了にする
-            </button>
+            {live && (
+              <button type="button" className={`btn btn-end ${endArmed ? 'is-armed' : ''}`} onClick={pressEnd}>
+                {endArmed ? '本当に出動を終了する' : '出動終了'}
+              </button>
+            )}
           </div>
         </section>
       </main>
 
-      {qrOpen && <QrDialog onClose={() => setQrOpen(false)} />}
       {editing && <EditDialog row={editing} onSave={saveEdit} onVoid={voidEditing} onClose={() => setEditing(null)} />}
     </div>
   );

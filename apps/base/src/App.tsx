@@ -1,10 +1,19 @@
-import { Login, NotRegistered, useAuthState } from '@fal/shared';
+import { useState } from 'react';
+import { Login, NotRegistered, useAuthState, useCurrentMission } from '@fal/shared';
+import StartScreen from './StartScreen';
 import Monitor from './Monitor';
+import BaseStandby from './BaseStandby';
+import { HistoryPage } from './HistoryList';
+
+type View = { kind: 'start' } | { kind: 'fire' } | { kind: 'history'; missionId: string | null };
 
 export default function App() {
   const auth = useAuthState();
+  const current = useCurrentMission();
+  const [view, setView] = useState<View>({ kind: 'start' });
+
   if (auth.loading) return <div className="splash">読み込み中…</div>;
-  if (!auth.user) return <Login title="空中消火 基地モニター" />;
+  if (!auth.user) return <Login title="運航支援システム（基地PC）" />;
   if (!auth.member)
     return (
       <NotRegistered
@@ -19,5 +28,35 @@ export default function App() {
         detail="このアカウントは機上iPad用です。基地PCでは、基地用（role が base）のアカウントでログインしてください。"
       />
     );
-  return <Monitor operatorDevice={auth.member.name} />;
+
+  const name = auth.member.name;
+  const toMenu = () => setView({ kind: 'start' });
+  const toHistory = (missionId: string | null = null) => setView({ kind: 'history', missionId });
+
+  if (view.kind === 'start') return <StartScreen current={current} onOpenFire={() => setView({ kind: 'fire' })} />;
+
+  if (view.kind === 'history') {
+    // 過去の出動：一覧 → 選ぶと閲覧画面
+    if (view.missionId && view.missionId !== current.missionId) {
+      return (
+        <Monitor
+          key={view.missionId}
+          operatorDevice={name}
+          missionId={view.missionId}
+          live={false}
+          onMenu={toMenu}
+          onHistory={() => toHistory()}
+        />
+      );
+    }
+    if (view.missionId) return <Monitor key={view.missionId} operatorDevice={name} missionId={view.missionId} live onMenu={toMenu} onHistory={() => toHistory()} />;
+    return <HistoryPage onMenu={toMenu} onBack={() => setView({ kind: 'fire' })} onPick={(id) => toHistory(id)} />;
+  }
+
+  // 空中消火：出動中なら監視画面、待機中なら待機画面
+  if (current.loading) return <div className="splash">読み込み中…</div>;
+  if (!current.missionId) return <BaseStandby operatorDevice={name} onMenu={toMenu} onPickHistory={(id) => toHistory(id)} />;
+  return (
+    <Monitor key={current.missionId} operatorDevice={name} missionId={current.missionId} live onMenu={toMenu} onHistory={() => toHistory()} />
+  );
 }

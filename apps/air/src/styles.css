@@ -211,3 +211,20 @@ button:disabled { opacity: 0.45; cursor: default; }
 /* ホーム画面への追加の案内（Safari のタブで開いたときだけ） */
 .install-hint { position: sticky; top: 0; z-index: 30; display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); background: #3a2a0e; color: #ffe1ad; border-bottom: 2px solid var(--orange); font-size: 14px; line-height: 1.6; }
 .install-hint b { color: #fff; font-size: 16px; }
+
+/* 待機中／出動中 */
+.pill-active { background: #2e1a10; color: #fdba74; }
+.btn-end { background: #3b1212; border-color: #ef4444; color: #fecaca; }
+.standby-body { flex: 1; overflow-y: auto; padding: 32px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; text-align: center; }
+.standby-state { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.standby-dot { width: 120px; height: 120px; border-radius: 50%; border: 8px solid #6b7280; box-sizing: border-box; }
+.standby-title { font-size: 52px; font-weight: 900; letter-spacing: 0.1em; }
+.standby-sub { font-size: 18px; color: var(--muted); }
+.standby-note { max-width: 560px; margin: 0; font-size: 15px; color: var(--muted); line-height: 1.8; }
+.start-btn { width: 100%; max-width: 620px; height: 120px; border: 0; border-radius: 20px; background: #ea580c; color: #fff; font-size: 40px; font-weight: 900; letter-spacing: 0.1em; box-shadow: 0 8px 0 #9a3412; }
+.start-row { width: 100%; max-width: 620px; height: 120px; }
+.confirm-body { font-size: 16px; line-height: 1.8; }
+.confirm-body p { margin: 0 0 6px; }
+.confirm-ok { background: #ea580c; }
+.interval-note { margin: 0; font-size: 13px; color: #ffe1ad; }
+.join-label { font-size: 22px; font-weight: 800; }
