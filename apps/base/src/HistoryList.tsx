@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { db, fmtDate, fmtHM, missionLabel, toDate, type Log, type Mission } from '@fal/shared';
+import { currentRef, db, fmtDate, fmtHM, missionLabel, toDate, type CurrentState, type Log, type Mission } from '@fal/shared';
 import { downloadCsv } from './csv';
 
 interface Props {
@@ -24,6 +24,18 @@ export default function HistoryList({ by, onPick }: Props) {
   const [asking, setAsking] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  /** 今の出動（これだけは削除できない） */
+  const [currentId, setCurrentId] = useState<string | null>(null);
+
+  useEffect(
+    () =>
+      onSnapshot(
+        currentRef(),
+        (snap) => setCurrentId((snap.data() as CurrentState | undefined)?.missionId ?? null),
+        () => {},
+      ),
+    [],
+  );
 
   useEffect(
     () =>
@@ -45,7 +57,13 @@ export default function HistoryList({ by, onPick }: Props) {
         r.data,
         snap.docs.map((d) => d.data({ serverTimestamps: 'estimate' }) as Log),
       );
-      await updateDoc(doc(db, 'missions', r.id), { hidden: true, hiddenAt: serverTimestamp(), hiddenBy: by });
+      await updateDoc(doc(db, 'missions', r.id), {
+        hidden: true,
+        hiddenAt: serverTimestamp(),
+        hiddenBy: by,
+        // 改修前の「出動中」のまま残っていた出動は、終了扱いにしてから一覧から外す
+        ...(r.data.status === 'active' ? { status: 'closed', endedAt: serverTimestamp(), autoClosed: true } : {}),
+      });
       setAsking(null);
     } catch (err) {
       setError(`削除できません（${(err as { code?: string }).code ?? (err as Error).message}）`);
@@ -77,7 +95,9 @@ export default function HistoryList({ by, onPick }: Props) {
           const m = r.data;
           const start = toDate(m.startedAt ?? m.createdAt);
           const end = toDate(m.endedAt);
-          const active = m.status === 'active';
+          // 今の出動だけが「出動中」。改修前に作られて終了していない出動は「未終了（旧）」として削除できる
+          const active = m.status === 'active' && r.id === currentId;
+          const stale = m.status === 'active' && r.id !== currentId;
           return (
             <div key={r.id} className={`history-item ${m.hidden ? 'is-hidden' : ''}`}>
               <button type="button" className="history-row" onClick={() => onPick(r.id)}>
@@ -88,7 +108,7 @@ export default function HistoryList({ by, onPick }: Props) {
                 <span className="small">{m.pilot || '操縦士 未入力'}</span>
                 <span className="small grow">{m.site || '場所 未入力'}</span>
                 <span className={`pill ${active ? 'pill-active' : 'pill-gray'}`}>
-                  {m.hidden ? '削除済' : active ? '出動中' : m.autoClosed ? '自動で終了' : '終了'}
+                  {m.hidden ? '削除済' : active ? '出動中' : stale ? '未終了（旧）' : m.autoClosed ? '自動で終了' : '終了'}
                 </span>
               </button>
               {m.hidden ? (
