@@ -12,12 +12,12 @@ import {
   useHeartbeat,
   useNow,
   usePersistedState,
-  useWakeLock,
   type Device,
   type Log,
   type Mission,
 } from '@fal/shared';
 import Header, { useOnline } from '../components/Header';
+import { useKeepAwake } from '../lib/keepAwake';
 
 interface Props {
   missionId: string;
@@ -33,7 +33,7 @@ export default function Locator({ missionId, deviceName }: Props) {
   const online = useOnline();
   const [interval, setIntervalSec] = usePersistedState<number>('fal.locator.interval', 5);
   const [paused, setPaused] = useState(false);
-  const wakeOk = useWakeLock(!paused);
+  const wakeOk = useKeepAwake(!paused);
   useHeartbeat(missionId, 'locator', deviceName);
 
   const [fix, setFix] = useState<GeolocationPosition | null>(null);

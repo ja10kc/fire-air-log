@@ -1,15 +1,29 @@
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { db, fmtDate, fmtHM, missionLabel, toDate, type Mission } from '@fal/shared';
+import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { db, fmtDate, fmtHM, missionLabel, toDate, type Log, type Mission } from '@fal/shared';
+import { downloadCsv } from './csv';
 
 interface Props {
+  /** 削除した人として記録する名前（基地PCのアカウント名） */
+  by: string;
   onPick: (missionId: string) => void;
 }
 
-/** 過去の出動の一覧（新しい順・保存期間なし） */
-export default function HistoryList({ onPick }: Props) {
-  const [rows, setRows] = useState<{ id: string; data: Mission }[]>([]);
+interface Row {
+  id: string;
+  data: Mission;
+}
+
+/**
+ * 過去の出動の一覧（新しい順・保存期間なし）。
+ * 「削除」は一覧から外すだけで、データは消さない。削除の直前にCSVを自動で保存する。
+ */
+export default function HistoryList({ by, onPick }: Props) {
+  const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
+  const [asking, setAsking] = useState<Row | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
 
   useEffect(
     () =>
@@ -21,53 +35,137 @@ export default function HistoryList({ onPick }: Props) {
     [],
   );
 
+  // 1回目のクリック：確認画面を出す。2回目（確認画面の「削除する」）：CSVを保存してから一覧から外す
+  const remove = async (r: Row) => {
+    setBusy(true);
+    setError('');
+    try {
+      const snap = await getDocs(collection(db, 'missions', r.id, 'logs'));
+      downloadCsv(
+        r.data,
+        snap.docs.map((d) => d.data({ serverTimestamps: 'estimate' }) as Log),
+      );
+      await updateDoc(doc(db, 'missions', r.id), { hidden: true, hiddenAt: serverTimestamp(), hiddenBy: by });
+      setAsking(null);
+    } catch (err) {
+      setError(`削除できません（${(err as { code?: string }).code ?? (err as Error).message}）`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = (r: Row) => {
+    updateDoc(doc(db, 'missions', r.id), { hidden: false }).catch((err) => setError(`元に戻せません（${err.code}）`));
+  };
+
+  const hiddenCount = rows.filter((r) => r.data.hidden).length;
+  const visible = rows.filter((r) => showHidden || !r.data.hidden);
+
   return (
     <div className="panel col gap-8">
-      <b>過去の出動（新しい順）</b>
+      <div className="history-tools">
+        <b>過去の出動（新しい順）</b>
+        {hiddenCount > 0 && (
+          <button type="button" className="btn-small" onClick={() => setShowHidden((v) => !v)}>
+            {showHidden ? '削除した出動を隠す' : `削除した出動を表示（${hiddenCount}件）`}
+          </button>
+        )}
+      </div>
       {error && <p className="warn">{error}</p>}
-      {rows.length === 0 && !error && <div className="empty">まだ出動の記録はありません</div>}
+      {visible.length === 0 && !error && <div className="empty">まだ出動の記録はありません</div>}
       <div className="history-list">
-        {rows.map((r) => {
+        {visible.map((r) => {
           const m = r.data;
           const start = toDate(m.startedAt ?? m.createdAt);
           const end = toDate(m.endedAt);
+          const active = m.status === 'active';
           return (
-            <button key={r.id} type="button" className="history-row" onClick={() => onPick(r.id)}>
-              <span className="history-label">{missionLabel(m)}</span>
-              <span className="mono small">
-                {fmtDate(start)} {fmtHM(start)}〜{end ? fmtHM(end) : ''}
-              </span>
-              <span className="small">{m.pilot || '操縦士 未入力'}</span>
-              <span className="small grow">{m.site || '場所 未入力'}</span>
-              <span className={`pill ${m.status === 'active' ? 'pill-active' : 'pill-gray'}`}>
-                {m.status === 'active' ? '出動中' : m.autoClosed ? '自動で終了' : '終了'}
-              </span>
-            </button>
+            <div key={r.id} className={`history-item ${m.hidden ? 'is-hidden' : ''}`}>
+              <button type="button" className="history-row" onClick={() => onPick(r.id)}>
+                <span className="history-label">{missionLabel(m)}</span>
+                <span className="mono small">
+                  {fmtDate(start)} {fmtHM(start)}〜{end ? fmtHM(end) : ''}
+                </span>
+                <span className="small">{m.pilot || '操縦士 未入力'}</span>
+                <span className="small grow">{m.site || '場所 未入力'}</span>
+                <span className={`pill ${active ? 'pill-active' : 'pill-gray'}`}>
+                  {m.hidden ? '削除済' : active ? '出動中' : m.autoClosed ? '自動で終了' : '終了'}
+                </span>
+              </button>
+              {m.hidden ? (
+                <button type="button" className="btn-restore" onClick={() => restore(r)}>
+                  元に戻す
+                </button>
+              ) : (
+                // 出動中のものは削除できない（先に出動を終了する）
+                <button
+                  type="button"
+                  className="btn-del"
+                  disabled={active}
+                  title={active ? '出動中は削除できません' : '一覧から削除'}
+                  onClick={() => setAsking(r)}
+                >
+                  削除
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
+
+      {asking && (
+        <div className="modal-back" role="alertdialog" aria-modal="true" aria-label="削除の確認" onClick={() => !busy && setAsking(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <b className="modal-title">本当に削除しますか？</b>
+            <p>
+              <b>{missionLabel(asking.data)}</b>（{asking.data.pilot || '操縦士 未入力'} · {asking.data.site || '場所 未入力'}）を一覧から削除します。
+            </p>
+            <p className="small muted">
+              削除する直前に、この出動の記録をCSVファイルで自動保存します（「ダウンロード」フォルダ）。
+              記録のデータそのものは消えません。間違えたときは「削除した出動を表示」から元に戻せます。
+            </p>
+            <div className="row between gap-8">
+              <button type="button" className="btn" onClick={() => setAsking(null)} disabled={busy}>
+                キャンセル
+              </button>
+              <button type="button" className="btn btn-danger" onClick={() => remove(asking)} disabled={busy}>
+                {busy ? '削除しています…' : '削除する'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /** 「過去の出動」ボタンで開く画面（一覧だけ。出動開始のボタンは置かない） */
-export function HistoryPage({ onMenu, onBack, onPick }: { onMenu: () => void; onBack: () => void; onPick: (id: string) => void }) {
+export function HistoryPage({
+  by,
+  onMenu,
+  onBack,
+  onPick,
+}: {
+  by: string;
+  onMenu: () => void;
+  onBack: () => void;
+  onPick: (id: string) => void;
+}) {
   return (
     <div className="page">
       <header className="topbar">
         <div className="row gap-16 wrap">
-          <button type="button" className="btn-small btn-menu" onClick={onMenu}>
-            ≡ メニュー
+          <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
+            ≡ メニューに戻る
           </button>
           <span className="brand">空中消火</span>
           <span className="pill pill-gray">過去の出動</span>
         </div>
-        <button type="button" className="btn-small" onClick={onBack}>
+        <button type="button" className="btn-nav" onClick={onBack}>
           ← 空中消火の画面に戻る
         </button>
       </header>
       <main className="standby-main">
-        <HistoryList onPick={onPick} />
+        <HistoryList by={by} onPick={onPick} />
       </main>
     </div>
   );

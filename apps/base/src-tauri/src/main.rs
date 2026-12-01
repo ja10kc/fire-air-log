@@ -104,9 +104,15 @@ fn open_path(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("開けませんでした（{e}）"))
 }
 
+/// スタート画面の「アプリを閉じる」から呼ばれる
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![launch])
+        .invoke_handler(tauri::generate_handler![launch, quit_app])
         .setup(|app| {
             let dir = exe_dir();
             // 初回起動時に launcher.json を用意しておく（中身はメモ帳で変更できる）

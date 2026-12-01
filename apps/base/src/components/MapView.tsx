@@ -8,11 +8,22 @@ export interface Drop {
   confirmed: boolean;
 }
 
+/** ログ一覧でクリックした散水ポイント（n はクリックのたびに増やす。同じログをもう一度押しても中心に戻すため） */
+export interface Focus {
+  seq: number;
+  lat: number;
+  lon: number;
+  n: number;
+}
+
 interface Props {
   track: [number, number][];
   current: { lat: number; lon: number; headingDeg: number | null } | null;
   drops: Drop[];
+  focus?: Focus | null;
 }
+
+const FOCUS_ZOOM = 16;
 
 // 地理院タイル（出典の明示のみで利用可。表示中は常に出典を表示する）
 const GSI_ATTR = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer">地理院タイル</a>';
@@ -30,15 +41,24 @@ const aircraftIcon = (heading: number | null) =>
     html: `<svg width="44" height="44" viewBox="0 0 44 44" style="transform: rotate(${(heading ?? 90) - 90}deg)"><circle cx="22" cy="22" r="20" fill="rgba(20,184,166,0.3)" stroke="#14B8A6" stroke-width="2"/><path d="M36 22 L12 12 L17 22 L12 32 Z" fill="#fff" stroke="#0E1116" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
   });
 
-const dropIcon = (d: Drop) =>
+const dropIcon = (d: Drop, selected: boolean) =>
   L.divIcon({
     className: 'drop-icon',
     iconSize: [34, 34],
     iconAnchor: [17, 17],
-    html: `<span class="drop ${d.confirmed ? 'drop-ok' : 'drop-pending'}">${d.seq}</span>`,
+    html: `<span class="drop ${d.confirmed ? 'drop-ok' : 'drop-pending'} ${selected ? 'drop-selected' : ''}">${d.seq}</span>`,
   });
 
-export default function MapView({ track, current, drops }: Props) {
+/** 選んだ散水ポイントを囲む目印（広がる輪） */
+const focusIcon = () =>
+  L.divIcon({
+    className: 'focus-icon',
+    iconSize: [80, 80],
+    iconAnchor: [40, 40],
+    html: '<span class="focus-ring"></span><span class="focus-ring focus-ring-2"></span>',
+  });
+
+export default function MapView({ track, current, drops, focus }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const trackLine = useRef<L.Polyline | null>(null);
@@ -46,6 +66,7 @@ export default function MapView({ track, current, drops }: Props) {
   const dropLayer = useRef<L.LayerGroup | null>(null);
   const [follow, setFollow] = useState(true);
   const centeredOnce = useRef(false);
+  const focusMarker = useRef<L.Marker | null>(null);
 
   useEffect(() => {
     if (!el.current) return;
@@ -61,6 +82,7 @@ export default function MapView({ track, current, drops }: Props) {
       m.remove();
       map.current = null;
       acMarker.current = null;
+      focusMarker.current = null;
     };
   }, []);
 
@@ -94,15 +116,45 @@ export default function MapView({ track, current, drops }: Props) {
     const g = dropLayer.current;
     if (!g) return;
     g.clearLayers();
-    for (const d of drops) L.marker([d.lat, d.lon], { icon: dropIcon(d) }).bindTooltip(`#${d.seq}`).addTo(g);
-  }, [drops]);
+    for (const d of drops) {
+      const selected = focus?.seq === d.seq;
+      L.marker([d.lat, d.lon], { icon: dropIcon(d, selected), zIndexOffset: selected ? 900 : 0 })
+        .bindTooltip(`#${d.seq}`)
+        .addTo(g);
+    }
+  }, [drops, focus?.seq]);
+
+  // 過去の出動など機体の現在位置が無いときは、航跡と散水ポイント全体が入るように表示する
+  useEffect(() => {
+    const m = map.current;
+    if (!m || centeredOnce.current || current) return;
+    const pts: [number, number][] = [...track, ...drops.map((d) => [d.lat, d.lon] as [number, number])];
+    if (pts.length === 0) return;
+    centeredOnce.current = true;
+    if (pts.length === 1) m.setView(pts[0], 15);
+    else m.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 });
+  }, [track, drops, current]);
+
+  // ログ一覧でクリックした散水ポイントを、地図の中心に表示する
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !focus) return;
+    setFollow(false); // 機体の追従を止めないと、すぐに機体の位置へ戻ってしまう
+    centeredOnce.current = true;
+    const ll: [number, number] = [focus.lat, focus.lon];
+    m.setView(ll, Math.max(m.getZoom(), FOCUS_ZOOM), { animate: true });
+    if (!focusMarker.current) focusMarker.current = L.marker(ll, { icon: focusIcon(), interactive: false, zIndexOffset: 800 }).addTo(m);
+    else focusMarker.current.setLatLng(ll).setIcon(focusIcon()); // アイコンを作り直して輪のアニメーションをやり直す
+  }, [focus]);
 
   return (
     <div className="map-wrap">
       <div ref={el} className="map" />
-      <button type="button" className={`follow-btn ${follow ? 'is-on' : ''}`} onClick={() => setFollow((f) => !f)}>
-        {follow ? '機体を追従中' : '機体を追従する'}
-      </button>
+      {current && (
+        <button type="button" className={`follow-btn ${follow ? 'is-on' : ''}`} onClick={() => setFollow((f) => !f)}>
+          {follow ? '機体を追従中' : '機体を追従する'}
+        </button>
+      )}
     </div>
   );
 }

@@ -51,7 +51,7 @@ export default function App() {
       );
     }
     if (view.missionId) return <Monitor key={view.missionId} operatorDevice={name} missionId={view.missionId} live onMenu={toMenu} onHistory={() => toHistory()} />;
-    return <HistoryPage onMenu={toMenu} onBack={() => setView({ kind: 'fire' })} onPick={(id) => toHistory(id)} />;
+    return <HistoryPage by={name} onMenu={toMenu} onBack={() => setView({ kind: 'fire' })} onPick={(id) => toHistory(id)} />;
   }
 
   // 空中消火：出動中なら監視画面、待機中なら待機画面

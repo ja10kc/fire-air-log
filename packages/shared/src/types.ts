@@ -15,6 +15,10 @@ export interface Member {
 export interface Mission {
   /** 出動の呼び名（例：11月30日 第1回）。古いデータには無い */
   label?: string;
+  /** 基地PCの「過去の出動」一覧から削除（非表示）にした。データ自体は残す */
+  hidden?: boolean;
+  hiddenAt?: unknown;
+  hiddenBy?: string;
   /** 出動した日（YYYY-MM-DD）と、その日の何回目か */
   dayKey?: string;
   dayNo?: number;

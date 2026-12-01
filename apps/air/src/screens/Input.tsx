@@ -33,7 +33,6 @@ import {
   useHeartbeat,
   useNow,
   usePersistedState,
-  useWakeLock,
   TIME_LABELS,
   type Device,
   type Log,
@@ -45,6 +44,7 @@ import EditLogDialog from '../components/EditLogDialog';
 import PilotDialog from '../components/PilotDialog';
 import TimeDialog from '../components/TimeDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { useKeepAwake } from '../lib/keepAwake';
 
 interface Props {
   missionId: string;
@@ -103,7 +103,7 @@ interface Ground {
 export default function Input({ missionId, deviceName }: Props) {
   const now = useNow(1000);
   useHeartbeat(missionId, 'input', deviceName);
-  useWakeLock(true);
+  useKeepAwake(true);
 
   const missionRef = useMemo(() => doc(db, 'missions', missionId), [missionId]);
   const logsCol = useMemo(() => collection(db, 'missions', missionId, 'logs'), [missionId]);

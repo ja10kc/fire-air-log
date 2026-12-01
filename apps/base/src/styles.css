@@ -156,3 +156,31 @@ button:disabled { opacity: 0.45; cursor: default; }
 .history-row { display: flex; align-items: center; gap: 16px; padding: 12px 14px; text-align: left; background: var(--bg); border: 1px solid var(--line2); border-radius: 10px; }
 .history-row:hover { border-color: #3b82f6; }
 .history-label { font-size: 17px; font-weight: 800; min-width: 170px; }
+
+/* 画面移動のボタン（大きめ） */
+.btn-nav { height: 46px; padding: 0 20px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 10px; font-size: 18px; font-weight: 800; white-space: nowrap; }
+.btn-nav:hover { border-color: #3b82f6; }
+.btn-nav.btn-menu { background: #252c37; font-size: 18px; }
+/* 過去の出動：行と削除ボタン */
+.history-item { display: flex; align-items: stretch; gap: 8px; }
+.history-item .history-row { flex: 1; min-width: 0; }
+.history-item.is-hidden .history-row { opacity: 0.5; }
+.btn-del { flex: none; width: 96px; background: #2a1414; color: #fca5a5; border: 1px solid #5b2626; border-radius: 10px; font-size: 15px; font-weight: 800; }
+.btn-del:hover { border-color: #ef4444; }
+.btn-restore { flex: none; width: 96px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 10px; font-size: 15px; font-weight: 800; }
+.history-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+/* スタート画面の「アプリを閉じる」 */
+.btn-quit { height: 52px; padding: 0 22px; display: inline-flex; align-items: center; gap: 10px; background: #3b1212; color: #fecaca; border: 2px solid #ef4444; border-radius: 12px; font-size: 19px; font-weight: 900; }
+.btn-quit:hover { background: #ef4444; color: #fff; }
+.modal p { margin: 0; line-height: 1.7; }
+
+/* ログ一覧のクリックで地図の中心に表示 */
+.log-row.is-clickable { cursor: pointer; }
+.log-row.is-clickable:hover { filter: brightness(1.15); }
+.log-row.is-selected { box-shadow: 0 0 0 3px #3b82f6; }
+.drop-selected { transform: scale(1.25); box-shadow: 0 0 0 4px #3b82f6; }
+.focus-icon { background: none; border: 0; pointer-events: none; }
+.focus-ring { position: absolute; inset: 0; border-radius: 50%; border: 4px solid #3b82f6; animation: focus-pulse 1.6s ease-out 3; opacity: 0; }
+.focus-ring-2 { animation-delay: 0.5s; }
+@keyframes focus-pulse { 0% { transform: scale(0.3); opacity: 1; } 100% { transform: scale(1.2); opacity: 0; } }

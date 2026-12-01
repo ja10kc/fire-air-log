@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db, missionLabel, useNow, type CurrentMission, type Log } from '@fal/shared';
-import QrDialog from './components/QrDialog';
-import { launch, type LaunchTarget } from './launch';
+import { launch, quitApp, type LaunchTarget } from './launch';
+import ConfirmModal from './components/ConfirmModal';
 import { useOnline } from './useOnline';
 
 interface Props {
@@ -20,7 +20,7 @@ export default function StartScreen({ current, onOpenFire }: Props) {
   const online = useOnline();
   const [pending, setPending] = useState(0);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const [qrOpen, setQrOpen] = useState(false);
+  const [ask, setAsk] = useState<null | 'logout' | 'quit'>(null);
 
   // 出動中なら、未確認ログの件数を数える
   useEffect(() => {
@@ -68,6 +68,9 @@ export default function StartScreen({ current, onOpenFire }: Props) {
               {now.getFullYear()}年{now.getMonth() + 1}月{now.getDate()}日（{WEEK[now.getDay()]}）
             </span>
           </div>
+          <button type="button" className="btn-quit" onClick={() => setAsk('quit')}>
+            <span aria-hidden="true">⏻</span> アプリを閉じる
+          </button>
         </div>
       </header>
 
@@ -108,7 +111,7 @@ export default function StartScreen({ current, onOpenFire }: Props) {
                 <span className="pill pill-gray">待機中</span>
               )}
             </span>
-            <span className="card-foot">このアプリ内で開く · 上部の「メニュー」で戻る</span>
+            <span className="card-foot">このアプリ内で開く · 上部の「メニューに戻る」で戻る</span>
           </button>
 
           <button type="button" className="start-card card-weather" onClick={() => open('weather', '航空気象情報')}>
@@ -134,16 +137,37 @@ export default function StartScreen({ current, onOpenFire }: Props) {
       <footer className="start-foot">
         <span>開き先は USB 内の launcher.json で変更できます</span>
         <span className="row gap-10">
-          <button type="button" className="btn-small" onClick={() => setQrOpen(true)}>
-            iPad接続用QR
-          </button>
-          <button type="button" className="btn-small btn-quiet" onClick={() => signOut(auth)}>
+          <button type="button" className="btn-small btn-quiet" onClick={() => setAsk('logout')}>
             ログアウト
           </button>
         </span>
       </footer>
 
-      {qrOpen && <QrDialog onClose={() => setQrOpen(false)} />}
+      {ask === 'logout' && (
+        <ConfirmModal title="ログアウトしますか？" okLabel="ログアウトする" danger onOk={() => { setAsk(null); signOut(auth); }} onCancel={() => setAsk(null)}>
+          <p>ログアウトすると、次に使うときにメールアドレスとパスワードの入力が必要になります。</p>
+          {current.missionId && <p className="warn">出動中です。ログアウトすると、この基地PCではログの受信と確認ができなくなります。</p>}
+        </ConfirmModal>
+      )}
+      {ask === 'quit' && (
+        <ConfirmModal
+          title="アプリを閉じますか？"
+          okLabel="アプリを閉じる"
+          danger
+          onOk={() => {
+            setAsk(null);
+            quitApp().catch(() => setMessage({ text: 'アプリを閉じられませんでした。右上の × で閉じてください。', error: true }));
+          }}
+          onCancel={() => setAsk(null)}
+        >
+          <p>ログイン状態は保存されるので、次回はすぐに使えます。</p>
+          {current.missionId && (
+            <p className="warn">
+              出動中です（{missionLabel(current.mission)}）。閉じている間は、散水ログの受信音が鳴りません。出動は終了されず、iPadからの記録は続きます。
+            </p>
+          )}
+        </ConfirmModal>
+      )}
     </div>
   );
 }

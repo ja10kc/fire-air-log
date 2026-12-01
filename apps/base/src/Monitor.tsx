@@ -23,7 +23,7 @@ import {
   type Mission,
   type Position,
 } from '@fal/shared';
-import MapView, { type Drop } from './components/MapView';
+import MapView, { type Drop, type Focus } from './components/MapView';
 import { beep } from './beep';
 import { downloadCsv } from './csv';
 import EditDialog from './components/EditDialog';
@@ -187,6 +187,20 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
   const total = active.length;
   const totalVol = active.reduce((s, r) => s + (r.data.volumeL ?? 0), 0);
   const avgAlt = total ? Math.round(active.reduce((s, r) => s + (r.data.altitudeFt ?? 0), 0) / total) : 0;
+  // ログ一覧でクリックした散水ポイント（地図の中心に表示する）
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const focusN = useRef(0);
+  const showOnMap = (l: Log) => {
+    const d = l.voided ? null : drops.find((x) => x.seq === l.seq);
+    const p = d ?? (l.position ? { lat: l.position.lat, lon: l.position.lon } : null);
+    if (!p) {
+      setError(`#${l.seq} には位置の情報がないため、地図に表示できません`);
+      return;
+    }
+    focusN.current += 1;
+    setFocus({ seq: l.seq, lat: p.lat, lon: p.lon, n: focusN.current });
+  };
+
   const cur = locator?.lastPosition ?? null;
   const m = mission;
   const label = missionLabel(m);
@@ -195,8 +209,8 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
     <div className="page">
       <header className="topbar">
         <div className="row gap-16 wrap">
-          <button type="button" className="btn-small btn-menu" onClick={onMenu}>
-            ≡ メニュー
+          <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
+            ≡ メニューに戻る
           </button>
           <span className="brand">空中消火</span>
           <span className={`pill ${live ? 'pill-active' : 'pill-gray'}`}>
@@ -215,7 +229,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
             </>
           )}
           <span className="clock mono">{fmtHMS(new Date(now))}</span>
-          <button type="button" className="btn-small" onClick={onHistory}>
+          <button type="button" className="btn-nav" onClick={onHistory}>
             過去の出動
           </button>
         </div>
@@ -246,7 +260,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
               {cur ? `現在位置 ${fmtLatLon(cur.lat, cur.lon)} · ${cur.speedKt ?? '-'} kt · ${cur.headingDeg ?? '-'}°` : '位置情報なし'}
             </span>
           </div>
-          <MapView track={track} current={cur ? { lat: cur.lat, lon: cur.lon, headingDeg: cur.headingDeg } : null} drops={drops} />
+          <MapView track={track} current={live && cur ? { lat: cur.lat, lon: cur.lon, headingDeg: cur.headingDeg } : null} drops={drops} focus={focus} />
           <div className="row gap-14 small muted wrap">
             <span className="row gap-6"><span className="legend legend-ok" />確認済</span>
             <span className="row gap-6"><span className="legend legend-pending" />未確認</span>
@@ -287,8 +301,18 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
                 const rev = lastRevision(l);
                 const orig = originalSeqOf(l);
                 const cls = l.voided ? 'is-voided' : ok ? 'is-confirmed' : 'is-pending';
+                const selected = focus?.seq === l.seq && !l.voided;
                 return (
-                  <div key={r.id} className={`log-row ${cls}`}>
+                  <div
+                    key={r.id}
+                    className={`log-row ${cls} is-clickable ${selected ? 'is-selected' : ''}`}
+                    title="クリックすると、散水ポイントを地図の中心に表示します"
+                    onClick={(e) => {
+                      // 「修正」「確認」ボタンを押したときは地図を動かさない
+                      if ((e.target as HTMLElement).closest('button')) return;
+                      showOnMap(l);
+                    }}
+                  >
                     <span className="log-n mono">
                       #{l.seq}
                       {orig !== l.seq && <span className="log-orig">元#{orig}</span>}

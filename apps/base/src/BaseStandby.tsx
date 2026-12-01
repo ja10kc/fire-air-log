@@ -54,8 +54,8 @@ export default function BaseStandby({ operatorDevice, onMenu, onPickHistory }: P
     <div className="page">
       <header className="topbar">
         <div className="row gap-16 wrap">
-          <button type="button" className="btn-small btn-menu" onClick={onMenu}>
-            ≡ メニュー
+          <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
+            ≡ メニューに戻る
           </button>
           <span className="brand">空中消火</span>
           <span className="pill pill-gray">待機中</span>
@@ -82,7 +82,7 @@ export default function BaseStandby({ operatorDevice, onMenu, onPickHistory }: P
           )}
           <span className="small muted">2台のiPadは自動で出動中に切り替わり、位置送信端末は位置の送信を始めます。</span>
         </section>
-        <HistoryList onPick={onPickHistory} />
+        <HistoryList by={operatorDevice} onPick={onPickHistory} />
       </main>
 
       {qrOpen && <QrDialog onClose={() => setQrOpen(false)} />}

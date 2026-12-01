@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { auth, startMission, useWakeLock } from '@fal/shared';
+import { auth, startMission } from '@fal/shared';
+import { useKeepAwake } from '../lib/keepAwake';
 import type { AirRole } from '../App';
 import { useOnline } from '../components/Header';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 interface Props {
   role: AirRole;
@@ -17,11 +19,12 @@ const ARM_GUARD_MS = 400;
 export default function Standby({ role, deviceName, onChangeRole }: Props) {
   const online = useOnline();
   // 位置送信端末は、出動が始まったらすぐ送信できるよう画面を点けたままにする
-  useWakeLock(role === 'locator');
+  useKeepAwake(role === 'locator');
   const [armLeft, setArmLeft] = useState(0);
   const [armReady, setArmReady] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
+  const [logoutAsk, setLogoutAsk] = useState(false);
   const timers = useRef<{ iv?: ReturnType<typeof setInterval>; to?: ReturnType<typeof setTimeout> }>({});
   const stuckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -86,7 +89,7 @@ export default function Standby({ role, deviceName, onChangeRole }: Props) {
           <button type="button" className="btn-small" onClick={onChangeRole}>
             役割を変更
           </button>
-          <button type="button" className="btn-small" onClick={() => signOut(auth)}>
+          <button type="button" className="btn-small" onClick={() => setLogoutAsk(true)}>
             ログアウト
           </button>
         </span>
@@ -134,6 +137,20 @@ export default function Standby({ role, deviceName, onChangeRole }: Props) {
           </p>
         )}
       </div>
+      {logoutAsk && (
+        <ConfirmDialog
+          title="ログアウトしますか？"
+          okLabel="ログアウトする"
+          onOk={() => {
+            setLogoutAsk(false);
+            signOut(auth);
+          }}
+          onCancel={() => setLogoutAsk(false)}
+        >
+          <p>ログアウトすると、次に使うときにメールアドレスとパスワードの入力が必要になります。</p>
+          <p>出動の前には、もう一度ログインしておいてください。</p>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

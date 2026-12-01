@@ -17,3 +17,12 @@ export async function launch(target: LaunchTarget): Promise<void> {
     throw new Error(typeof e === 'string' ? e : '開けませんでした。');
   }
 }
+
+/** 基地PCアプリを終了する（exe の中から呼んだときだけ動く。ブラウザで開いているときは画面を閉じる） */
+export async function quitApp(): Promise<void> {
+  if (!('__TAURI_INTERNALS__' in window)) {
+    window.close();
+    return;
+  }
+  await invoke('quit_app');
+}

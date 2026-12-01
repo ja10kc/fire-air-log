@@ -1,4 +1,4 @@
-import { fmtDate, fmtHM, fmtHMS, originalSeqOf, toDate, type Log, type Mission } from '@fal/shared';
+import { fmtDate, fmtHM, fmtHMS, missionLabel, originalSeqOf, toDate, type Log, type Mission } from '@fal/shared';
 
 const esc = (v: unknown) => {
   const s = v === null || v === undefined ? '' : String(v);
@@ -8,7 +8,8 @@ const esc = (v: unknown) => {
 /** 活動記録を CSV（Excel で開ける UTF-8 BOM 付き）でダウンロードする */
 export function downloadCsv(mission: Mission, logs: Log[]): void {
   const head = [
-    ['出動コード', mission.joinCode],
+    ['出動', missionLabel(mission)],
+    ['出動コード', mission.joinCode ?? ''],
     ['機体番号', mission.aircraft],
     ['操縦士', mission.pilot],
     ['場所', mission.site],
@@ -41,7 +42,9 @@ export function downloadCsv(mission: Mission, logs: Log[]): void {
   const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `空中消火記録_${fmtDate(toDate(mission.createdAt)) || fmtDate(new Date())}_${mission.joinCode}.csv`;
+  // ファイル名に使えない文字は取り除く
+  const name = (mission.label || mission.joinCode || fmtHM(toDate(mission.createdAt)).replace(':', '')).replace(/[\\/:*?"<>|\s]/g, '');
+  a.download = `空中消火記録_${fmtDate(toDate(mission.createdAt)) || fmtDate(new Date())}_${name}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
