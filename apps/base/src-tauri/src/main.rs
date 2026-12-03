@@ -113,6 +113,12 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// WebView2 の起動設定（全ウインドウで同じにする必要がある）。
+/// 1つ目は Tauri の標準設定。2つ目は、画面を一度もクリックしていなくても
+/// 散水ログ到着の警告音を鳴らせるようにする設定（空中消火のウインドウは自動で開くため）。
+const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
 /// WebView2 のデータ（ログイン状態など）の保存先。全ウインドウで同じ場所を使う
 fn data_dir() -> PathBuf {
     exe_dir().join("data")
@@ -137,6 +143,7 @@ async fn open_fire_window(app: tauri::AppHandle) -> Result<(), String> {
         .min_inner_size(1024.0, 700.0)
         .maximized(true)
         .data_directory(data_dir())
+        .additional_browser_args(BROWSER_ARGS)
         .build()
         .map(|_| ())
         .map_err(|e| format!("空中消火の画面を開けませんでした（{e}）"))
@@ -195,6 +202,7 @@ fn main() {
                 .min_inner_size(1024.0, 700.0)
                 .maximized(true)
                 .data_directory(data_dir)
+                .additional_browser_args(BROWSER_ARGS)
                 .build()?;
             Ok(())
         })
