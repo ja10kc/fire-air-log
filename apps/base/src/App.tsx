@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Login, NotRegistered, useAuthState, useCurrentMission } from '@fal/shared';
 import StartScreen from './StartScreen';
 import Monitor from './Monitor';
@@ -17,6 +17,19 @@ export default function App() {
   // ログインと台帳の確認が済んでから、今の出動の監視を始める
   const current = useCurrentMission(auth.member ? auth.user?.uid : null);
   const [view, setView] = useState<View>(isFireWindow ? { kind: 'fire' } : { kind: 'start' });
+
+  // 新しい出動が始まったら（iPadから開始した場合も）、過去の出動の一覧や閲覧画面を見ていても
+  // 出動中の画面に切り替える。メインメニューにいるときはそのまま（空中消火ボタンに「出動中」と出る）
+  const prevMissionId = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (current.loading) return;
+    const prev = prevMissionId.current;
+    prevMissionId.current = current.missionId;
+    if (prev === undefined) return; // 起動直後の読み込みでは切り替えない
+    if (current.missionId && current.missionId !== prev) {
+      setView((v) => (v.kind === 'history' ? { kind: 'fire' } : v));
+    }
+  }, [current.loading, current.missionId]);
 
   if (auth.loading) return <div className="splash">読み込み中…</div>;
   if (!auth.user) return <Login title="運航支援システム（基地PC）" />;

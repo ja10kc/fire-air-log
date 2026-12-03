@@ -185,3 +185,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 .map-btn.is-on { border-color: var(--teal); color: #7fe3d3; }
 .map-btn-fit { border-color: #3b82f6; color: #bfdbfe; font-size: 15px; padding: 0 18px; }
 .map-btn:disabled { opacity: 0.4; }
+
+/* 警告音の音量（大・中・小） */
+.vol-ctl { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border: 1px solid var(--line2); border-radius: 10px; }
+.vol-btn { height: 36px; min-width: 44px; padding: 0 10px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; font-size: 16px; font-weight: 800; }
+.vol-btn.is-on { background: #1e6fd9; border-color: #3b82f6; color: #fff; }

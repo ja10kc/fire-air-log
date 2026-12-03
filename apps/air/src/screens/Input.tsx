@@ -81,6 +81,10 @@ const ARM_GUARD_MS = 400;
 const LONG_PRESS_MS = 600;
 /** この秒数より古い位置は GPS 推定に使わない */
 const EST_MAX_AGE_SEC = 60;
+/** 散水位置に使う自分のGPSの古さの上限（秒） */
+const OWN_FIX_MAX_AGE_SEC = 15;
+/** 自分のGPSが無いとき、代わりに使う位置送信端末の位置の古さの上限（秒） */
+const LOCATOR_FIX_MAX_AGE_SEC = 60;
 /** 地表標高の誤差の見込み（m）。推定値の「±」に加える */
 const GROUND_ERR_M = 5;
 
@@ -195,9 +199,56 @@ export default function Input({ missionId, deviceName }: Props) {
     [missionId],
   );
 
-  // 位置送信端末の最新位置の地表標高を取得（10秒に1回まで。30m以上動いたときだけ）
-  const lpLat = locator?.lastPosition?.lat;
-  const lpLon = locator?.lastPosition?.lon;
+  // 散水用iPad自身のGPS（散水位置はこれを使う。取れないときは位置送信端末の位置で代用）
+  const [ownFix, setOwnFix] = useState<GeolocationPosition | null>(null);
+  const [ownGeoErr, setOwnGeoErr] = useState<GeolocationPositionError | null>(null);
+  useEffect(() => {
+    if (!('geolocation' in navigator)) return;
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        setOwnFix(pos);
+        setOwnGeoErr(null);
+      },
+      (err) => setOwnGeoErr(err),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, []);
+
+  /** 今使える位置（自分のGPS → 位置送信端末の順）。古すぎるものは使わない */
+  const pickPosition = (atMs: number) => {
+    if (ownFix && (atMs - ownFix.timestamp) / 1000 <= OWN_FIX_MAX_AGE_SEC) {
+      const k = ownFix.coords;
+      return {
+        source: 'input' as const,
+        lat: k.latitude,
+        lon: k.longitude,
+        capturedMs: ownFix.timestamp,
+        accM: Number.isFinite(k.accuracy) ? Math.round(k.accuracy) : null,
+        gpsAltM: k.altitude ?? null,
+        altAccM: k.altitudeAccuracy ?? null,
+      };
+    }
+    const lp0 = locator?.lastPosition;
+    const t = toDate(lp0?.capturedAt)?.getTime();
+    if (lp0 && t !== undefined && (atMs - t) / 1000 <= LOCATOR_FIX_MAX_AGE_SEC) {
+      return {
+        source: 'locator' as const,
+        lat: lp0.lat,
+        lon: lp0.lon,
+        capturedMs: t,
+        accM: lp0.accuracyM ?? null,
+        gpsAltM: lp0.gpsAltM ?? null,
+        altAccM: lp0.altAccM ?? null,
+      };
+    }
+    return null;
+  };
+  const posNow = pickPosition(now);
+
+  // 推定高度に使う地点の地表標高を取得（10秒に1回まで。30m以上動いたときだけ）
+  const lpLat = posNow?.lat;
+  const lpLon = posNow?.lon;
   useEffect(() => {
     if (lpLat === undefined || lpLon === undefined) return;
     const prev = lastGroundFetch.current;
@@ -258,15 +309,17 @@ export default function Input({ missionId, deviceName }: Props) {
 
   const send = () => {
     if (cooldown) return;
-    const lp = locator?.lastPosition ?? null;
-    const fresh = lp && (ageSeconds(lp.capturedAt, Date.now()) ?? Infinity) <= 60;
+    // 送信ボタンを押した瞬間の位置（自分のGPS → 位置送信端末の順）
+    const sp = pickPosition(Date.now());
     const log = {
       seq: c.count,
       originalSeq: c.count,
       altitude: { value: c.alt, unit: c.unit },
       altitudeFt: c.unit === 'ft' ? c.alt : Math.round(mToFt(c.alt)),
       volumeL: c.vol,
-      position: fresh && lp ? { lat: lp.lat, lon: lp.lon, capturedAt: lp.capturedAt } : null,
+      position: sp
+        ? { lat: sp.lat, lon: sp.lon, capturedAt: Timestamp.fromMillis(sp.capturedMs), source: sp.source, accM: sp.accM }
+        : null,
       sentAt: Timestamp.now(),
       receivedAt: serverTimestamp(),
       status: 'sent',
@@ -339,11 +392,11 @@ export default function Input({ missionId, deviceName }: Props) {
   const confirmedCount = active.filter((r) => r.data.status === 'confirmed').length;
   const partnerAge = ageSeconds(locator?.lastSeenAt, now);
 
-  // GPS推定の散水高度 ＝ GPS高度（平均海面から）− 地表の標高
-  const lp = locator?.lastPosition ?? null;
-  const lpAge = lp ? ageSeconds(lp.capturedAt, now) : null;
+  // GPS推定の散水高度 ＝ GPS高度（平均海面から）− 地表の標高（自分のGPS → 位置送信端末の順）
+  const lp = posNow;
+  const lpAge = lp ? (now - lp.capturedMs) / 1000 : null;
   let estText = '--';
-  let estNote = '位置送信端末の位置がありません';
+  let estNote = 'GPSの位置がありません';
   let estWarn = true;
   if (lp && lpAge !== null && lpAge <= EST_MAX_AGE_SEC) {
     if (lp.gpsAltM === null) estNote = 'GPS高度が取得できていません';
@@ -370,6 +423,15 @@ export default function Input({ missionId, deviceName }: Props) {
   return (
     <div className="screen">
       <Header title="空中消火ログ" deviceName={deviceName} label={missionLabel(mission)} onEnd={() => setEndAsk('button')}>
+        {posNow?.source === 'input' ? (
+          <span className="pill pill-teal">散水位置 本機GPS{posNow.accM !== null ? ` ±${posNow.accM}m` : ''}</span>
+        ) : posNow?.source === 'locator' ? (
+          <span className="pill pill-warn">散水位置 位置端末で代用</span>
+        ) : (
+          <span className="pill pill-warn">
+            散水位置 なし{ownGeoErr?.code === 1 ? '（位置情報が許可されていません）' : ''}
+          </span>
+        )}
         {!locator || partnerAge === null ? (
           <span className="pill pill-warn">位置端末 未接続</span>
         ) : partnerAge <= 30 ? (

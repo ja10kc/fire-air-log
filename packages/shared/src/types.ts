@@ -41,6 +41,10 @@ export interface Fix {
   lat: number;
   lon: number;
   capturedAt: Timestamp;
+  /** 位置の出どころ：散水用iPad自身のGPS（input）／位置送信端末の最新位置（locator）。古いログには無い */
+  source?: 'input' | 'locator';
+  /** 水平の誤差（m）。分からないときは null */
+  accM?: number | null;
 }
 
 /** 修正・取消の記録（ログに追記していく。消したり書き換えたりはしない） */

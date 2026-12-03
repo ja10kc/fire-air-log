@@ -24,7 +24,7 @@ import {
   type Position,
 } from '@fal/shared';
 import MapView, { type Drop, type Focus } from './components/MapView';
-import { beep } from './beep';
+import { beep, getVolume, setVolume, VOLUME_LABEL, type VolumeLevel } from './beep';
 import { downloadCsv } from './csv';
 import EditDialog from './components/EditDialog';
 
@@ -55,6 +55,8 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
   const [positions, setPositions] = useState<Position[]>([]);
   const [confirmer, setConfirmer] = usePersistedState<string>('fal.base.confirmer', '当直');
   const [error, setError] = useState('');
+  /** 警告音の音量（大・中・小）。この基地PCに保存される */
+  const [volume, setVolumeState] = useState<VolumeLevel>(getVolume);
   /** 既に見たログと、その修正履歴の件数（新着・機上での修正の検知用） */
   const seenLogs = useRef<Map<string, number> | null>(null);
   const [editing, setEditing] = useState<Row<Log> | null>(null);
@@ -227,6 +229,29 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
                 位置送信端末 {locator ? (posAge !== null && posAge <= STALE_SEC ? `${posAge}秒前` : `更新なし ${posAge ?? '-'}秒`) : '未接続'}
               </span>
             </>
+          )}
+          {live && (
+            <div className="vol-ctl" role="group" aria-label="警告音の音量">
+              <span className="small muted">警告音</span>
+              {(['high', 'mid', 'low'] as VolumeLevel[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={`vol-btn ${volume === v ? 'is-on' : ''}`}
+                  aria-pressed={volume === v}
+                  onClick={() => {
+                    setVolume(v);
+                    setVolumeState(v);
+                    beep(); // 選んだ大きさで一度鳴らす
+                  }}
+                >
+                  {VOLUME_LABEL[v]}
+                </button>
+              ))}
+              <button type="button" className="vol-btn" onClick={beep} title="今の音量で試しに鳴らす">
+                試聴
+              </button>
+            </div>
           )}
           <span className="clock mono">{fmtHMS(new Date(now))}</span>
           <button type="button" className="btn-nav" onClick={onHistory}>
