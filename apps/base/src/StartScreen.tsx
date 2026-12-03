@@ -4,11 +4,12 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db, missionLabel, useNow, type CurrentMission, type Log } from '@fal/shared';
 import { launch, quitApp, type LaunchTarget } from './launch';
 import ConfirmModal from './components/ConfirmModal';
+import { listen } from '@tauri-apps/api/event';
 import { useOnline } from './useOnline';
 
 interface Props {
   current: CurrentMission;
-  onOpenFire: () => void;
+  onOpenFire: () => Promise<void>;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -21,6 +22,21 @@ export default function StartScreen({ current, onOpenFire }: Props) {
   const [pending, setPending] = useState(0);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [ask, setAsk] = useState<null | 'logout' | 'quit'>(null);
+
+  // メインメニューの × を押したとき：「アプリを閉じますか？」を出す
+  useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    let un: (() => void) | null = null;
+    let cancelled = false;
+    listen('main-close-requested', () => setAsk('quit')).then((f) => {
+      if (cancelled) f();
+      else un = f;
+    });
+    return () => {
+      cancelled = true;
+      un?.();
+    };
+  }, []);
 
   // 出動中なら、未確認ログの件数を数える
   useEffect(() => {
@@ -93,7 +109,11 @@ export default function StartScreen({ current, onOpenFire }: Props) {
             <span className="card-foot">ブラウザで開く · USB内 HeliBriefing</span>
           </button>
 
-          <button type="button" className="start-card card-fire" onClick={onOpenFire}>
+          <button
+            type="button"
+            className="start-card card-fire"
+            onClick={() => onOpenFire().catch((e) => setMessage({ text: (e as Error).message, error: true }))}
+          >
             <span className="card-icon">
               <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z" />
@@ -160,7 +180,7 @@ export default function StartScreen({ current, onOpenFire }: Props) {
           }}
           onCancel={() => setAsk(null)}
         >
-          <p>ログイン状態は保存されるので、次回はすぐに使えます。</p>
+          <p>空中消火のウインドウを開いている場合は、一緒に閉じます。ログイン状態は保存されるので、次回はすぐに使えます。</p>
           {current.missionId && (
             <p className="warn">
               出動中です（{missionLabel(current.mission)}）。閉じている間は、散水ログの受信音が鳴りません。出動は終了されず、iPadからの記録は続きます。

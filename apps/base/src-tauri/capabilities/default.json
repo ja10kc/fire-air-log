@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "基地モニターの標準権限",
-  "windows": ["main"],
+  "windows": ["main", "fire"],
   "permissions": ["core:default"]
 }

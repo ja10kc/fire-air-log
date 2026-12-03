@@ -26,3 +26,20 @@ export async function quitApp(): Promise<void> {
   }
   await invoke('quit_app');
 }
+
+/** 基地PCアプリ（exe）の中で動いているか */
+export const inTauri = () => '__TAURI_INTERNALS__' in window;
+
+/** 空中消火を別のウインドウで開く（すでに開いていれば前面に出す） */
+export async function openFireWindow(): Promise<void> {
+  try {
+    await invoke('open_fire_window');
+  } catch (e) {
+    throw new Error(typeof e === 'string' ? e : '空中消火の画面を開けませんでした。');
+  }
+}
+
+/** メインメニューのウインドウを前面に出す */
+export function focusMain(): void {
+  invoke('focus_main').catch(() => {});
+}

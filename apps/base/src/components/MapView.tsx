@@ -130,17 +130,30 @@ export default function MapView({ track, current, drops, focus }: Props) {
     }
   }, [drops, focus?.seq]);
 
-  // 過去の出動など機体の現在位置が無いときは、全ての散水ポイントが入るように表示する
-  // （散水ポイントが無いときは飛行軌跡の全体）
-  useEffect(() => {
+  /** 全ての散水ポイントが入るように表示する（散水ポイントが無いときは飛行軌跡の全体）。表示できたら true */
+  const fitAll = (animate: boolean): boolean => {
     const m = map.current;
-    if (!m || centeredOnce.current || current) return;
+    if (!m) return false;
     const pts: [number, number][] = drops.length ? drops.map((d) => [d.lat, d.lon] as [number, number]) : track;
-    if (pts.length === 0) return;
-    centeredOnce.current = true;
-    if (pts.length === 1) m.setView(pts[0], 15);
-    else m.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 });
+    if (pts.length === 0) return false;
+    if (pts.length === 1) m.setView(pts[0], 15, { animate });
+    else m.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16, animate });
+    return true;
+  };
+
+  // 過去の出動など機体の現在位置が無いときは、開いた時点で全体を表示する
+  useEffect(() => {
+    if (centeredOnce.current || current) return;
+    if (fitAll(false)) centeredOnce.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track, drops, current]);
+
+  // 「全散水ポイントを表示」ボタン
+  const onFitAll = () => {
+    setFollow(false); // 機体の追従を止めないと、すぐに機体の位置へ戻ってしまう
+    centeredOnce.current = true;
+    fitAll(true);
+  };
 
   // ログ一覧でクリックした散水ポイント：地図はそのまま（色を変えるだけ）。
   // 地図の枠の外にあるときだけ、縮尺はそのままで地図の中央に表示し直す
@@ -159,6 +172,9 @@ export default function MapView({ track, current, drops, focus }: Props) {
     <div className="map-wrap">
       <div ref={el} className="map" />
       <div className="map-btns">
+        <button type="button" className="map-btn map-btn-fit" onClick={onFitAll} disabled={drops.length === 0 && track.length === 0}>
+          全散水ポイントを表示
+        </button>
         <button type="button" className={`map-btn ${showTrack ? 'is-on' : ''}`} onClick={() => setShowTrack((v) => !v)}>
           {showTrack ? '飛行軌跡を消す' : '飛行軌跡を表示'}
         </button>

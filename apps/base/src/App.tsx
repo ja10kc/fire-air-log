@@ -4,14 +4,19 @@ import StartScreen from './StartScreen';
 import Monitor from './Monitor';
 import BaseStandby from './BaseStandby';
 import { HistoryPage } from './HistoryList';
+import { focusMain, inTauri, openFireWindow } from './launch';
 
 type View = { kind: 'start' } | { kind: 'fire' } | { kind: 'history'; missionId: string | null };
+
+/** 空中消火の別ウインドウとして開かれたか（exe がウインドウを作るときに目印を付ける） */
+const isFireWindow =
+  (window as unknown as { __FAL_WINDOW__?: string }).__FAL_WINDOW__ === 'fire' || window.location.hash === '#fire';
 
 export default function App() {
   const auth = useAuthState();
   // ログインと台帳の確認が済んでから、今の出動の監視を始める
   const current = useCurrentMission(auth.member ? auth.user?.uid : null);
-  const [view, setView] = useState<View>({ kind: 'start' });
+  const [view, setView] = useState<View>(isFireWindow ? { kind: 'fire' } : { kind: 'start' });
 
   if (auth.loading) return <div className="splash">読み込み中…</div>;
   if (!auth.user) return <Login title="運航支援システム（基地PC）" />;
@@ -31,10 +36,18 @@ export default function App() {
     );
 
   const name = auth.member.name;
-  const toMenu = () => setView({ kind: 'start' });
+  // 空中消火のウインドウでは、メインメニューのウインドウを前面に出す（空中消火のウインドウは残す）
+  const toMenu = () => (isFireWindow ? focusMain() : setView({ kind: 'start' }));
   const toHistory = (missionId: string | null = null) => setView({ kind: 'history', missionId });
 
-  if (view.kind === 'start') return <StartScreen current={current} onOpenFire={() => setView({ kind: 'fire' })} />;
+  if (view.kind === 'start')
+    return (
+      <StartScreen
+        current={current}
+        // exe の中では別のウインドウで開く（ブラウザで試すときは同じ画面で切り替える）
+        onOpenFire={inTauri() ? openFireWindow : async () => setView({ kind: 'fire' })}
+      />
+    );
 
   if (view.kind === 'history') {
     // 過去の出動：一覧 → 選ぶと閲覧画面

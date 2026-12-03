@@ -183,3 +183,5 @@ button:disabled { opacity: 0.45; cursor: default; }
 .map-btns { position: absolute; left: 12px; bottom: 28px; z-index: 500; display: flex; gap: 8px; }
 .map-btn { height: 38px; padding: 0 14px; background: rgba(14, 17, 22, 0.9); border: 1px solid var(--line2); border-radius: 8px; font-size: 14px; font-weight: 700; }
 .map-btn.is-on { border-color: var(--teal); color: #7fe3d3; }
+.map-btn-fit { border-color: #3b82f6; color: #bfdbfe; font-size: 15px; padding: 0 18px; }
+.map-btn:disabled { opacity: 0.4; }
