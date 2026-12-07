@@ -1,3 +1,4 @@
+# main ブランチが更新されると、iPad アプリをビルドして GitHub Pages に公開する
 name: iPadアプリを公開
 
 on:
@@ -27,6 +28,11 @@ jobs:
         run: npm run build -w apps/air
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+      # モニター用iPad（基地PCと同じ画面を見るだけ）のページを /monitor/ に入れる
+      - name: モニター用ページのビルド
+        run: npm run build -w apps/base -- --outDir ../air/dist/monitor --emptyOutDir
+        env:
+          VITE_VIEWER: '1'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
