@@ -14,7 +14,7 @@ export default function BaseStandby({ operatorDevice, onMenu, onPickHistory }: P
   const now = useNow(1000);
   const [armed, setArmed] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [qrOpen, setQrOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState<null | 'air' | 'monitor'>(null);
   const [error, setError] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stuckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -61,8 +61,11 @@ export default function BaseStandby({ operatorDevice, onMenu, onPickHistory }: P
           <span className="pill pill-gray">待機中</span>
         </div>
         <div className="row gap-10 wrap small">
-          <button type="button" className="btn-small" onClick={() => setQrOpen(true)}>
+          <button type="button" className="btn-small" onClick={() => setQrOpen('air')}>
             iPad接続用QR
+          </button>
+          <button type="button" className="btn-small" onClick={() => setQrOpen('monitor')}>
+            モニター用QR
           </button>
           <span className="clock mono">{fmtHMS(new Date(now))}</span>
         </div>
@@ -85,7 +88,7 @@ export default function BaseStandby({ operatorDevice, onMenu, onPickHistory }: P
         <HistoryList by={operatorDevice} onPick={onPickHistory} />
       </main>
 
-      {qrOpen && <QrDialog onClose={() => setQrOpen(false)} />}
+      {qrOpen && <QrDialog kind={qrOpen} onClose={() => setQrOpen(null)} />}
     </div>
   );
 }

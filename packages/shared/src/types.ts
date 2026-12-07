@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
 /** members 台帳の役割（Firestore ルールで使う） */
-export type MemberRole = 'air' | 'base';
+export type MemberRole = 'air' | 'base' | 'monitor';
 /** 端末の役割（アプリ内で使う） */
 export type Role = 'input' | 'locator' | 'base';
 export type LogStatus = 'sent' | 'confirmed';

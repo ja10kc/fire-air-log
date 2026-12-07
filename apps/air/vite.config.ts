@@ -32,6 +32,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,mp4}'],
+        // モニター用ページ（/monitor/）は別のアプリなので、iPadアプリの画面に置き換えない
+        globIgnores: ['monitor/**'],
+        navigateFallbackDenylist: [/\/monitor\//],
         navigateFallback: 'index.html',
       },
     }),

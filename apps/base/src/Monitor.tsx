@@ -41,11 +41,16 @@ interface Props {
   missionId: string;
   /** true：出動中（リアルタイム監視）、false：過去の出動（閲覧のみ） */
   live: boolean;
-  onMenu: () => void;
+  /** 無いときは「メニューに戻る」ボタンを出さない（モニター用iPad） */
+  onMenu?: () => void;
+  /** true：見るだけ（モニター用iPad）。確認・修正・出動終了・警告音・端末の登録をしない */
+  readOnly?: boolean;
   onHistory: () => void;
 }
 
-export default function Monitor({ operatorDevice, missionId, live, onMenu, onHistory }: Props) {
+export default function Monitor({ operatorDevice, missionId, live, onMenu, onHistory, readOnly = false }: Props) {
+  /** 確認・修正などの操作ができるか（出動中かつ基地PC） */
+  const canEdit = live && !readOnly;
   const now = useNow(1000);
   useWakeLock(live);
   const [mission, setMission] = useState<Mission | null>(null);
@@ -70,7 +75,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
       ),
     [missionId],
   );
-  useHeartbeat(live ? missionId : null, 'base', operatorDevice);
+  useHeartbeat(canEdit ? missionId : null, 'base', operatorDevice);
 
   // 選択中の出動のログ・端末・位置履歴
   useEffect(() => {
@@ -86,7 +91,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
         const rows = snap.docs.map((d) => ({ id: d.id, data: d.data({ serverTimestamps: 'estimate' }) as Log }));
         // 初回読み込み以降に、新しいログ、または機上での修正・取消が届いたら警告音
         const seen = seenLogs.current;
-        if (seen && live) {
+        if (seen && live && !readOnly) {
           const alert = rows.some((r) => {
             const revs = r.data.revisions?.length ?? 0;
             if (!seen.has(r.id)) return r.data.status === 'sent';
@@ -211,10 +216,12 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
     <div className="page">
       <header className="topbar">
         <div className="row gap-16 wrap">
-          <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
-            ≡ メニューに戻る
-          </button>
-          <span className="brand">空中消火</span>
+          {onMenu && (
+            <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
+              ≡ メニューに戻る
+            </button>
+          )}
+          <span className="brand">{readOnly ? '空中消火 モニター' : '空中消火'}</span>
           <span className={`pill ${live ? 'pill-active' : 'pill-gray'}`}>
             {live ? '出動中' : '過去の出動'} · {label || '読み込み中…'}
           </span>
@@ -230,7 +237,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
               </span>
             </>
           )}
-          {live && (
+          {canEdit && (
             <div className="vol-ctl" role="group" aria-label="警告音の音量">
               <span className="small muted">警告音</span>
               {(['high', 'mid', 'low'] as VolumeLevel[]).map((v) => (
@@ -299,7 +306,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
               <b>
                 未確認ログ {pending.length} 件{pendingEdited > 0 ? `（うち機上で修正 ${pendingEdited} 件）` : ''}
               </b>
-              <span>内容を確認し「確認」を押してください</span>
+              <span>{readOnly ? '基地PCで確認されると緑に変わります' : '内容を確認し「確認」を押してください'}</span>
             </div>
           )}
           <div className="stats">
@@ -312,8 +319,8 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
           <div className="panel col gap-8">
             <div className="row between">
               <b>散水ログ（新しい順）</b>
-              {!live && <span className="small muted">過去の出動のため閲覧のみ</span>}
-              <label className="row gap-6 small" hidden={!live}>
+              {!canEdit && <span className="small muted">{readOnly ? 'モニター（閲覧のみ）' : '過去の出動のため閲覧のみ'}</span>}
+              <label className="row gap-6 small" hidden={!canEdit}>
                 確認者
                 <input className="field-sm" value={confirmer} onChange={(e) => setConfirmer(e.target.value)} />
               </label>
@@ -360,7 +367,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
                       <span className="col end small muted">
                         <b>取消</b>
                       </span>
-                    ) : !live ? (
+                    ) : !canEdit ? (
                       <span className={`col end small ${ok ? 'ok-text' : 'muted'}`}>
                         <b>{ok ? '確認済' : '未確認'}</b>
                         <span className="mono tiny">
@@ -396,7 +403,7 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
             <button type="button" className="btn" disabled={!m} onClick={() => m && downloadCsv(m, logs.map((r) => r.data))}>
               CSVで出力
             </button>
-            {live && (
+            {canEdit && (
               <button type="button" className={`btn btn-end ${endArmed ? 'is-armed' : ''}`} onClick={pressEnd}>
                 {endArmed ? '本当に出動を終了する' : '出動終了'}
               </button>

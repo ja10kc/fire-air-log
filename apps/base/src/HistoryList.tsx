@@ -7,6 +7,8 @@ interface Props {
   /** 削除した人として記録する名前（基地PCのアカウント名） */
   by: string;
   onPick: (missionId: string) => void;
+  /** true：見るだけ（モニター用iPad）。削除・元に戻すを出さず、削除した出動も出さない */
+  readOnly?: boolean;
 }
 
 interface Row {
@@ -18,7 +20,7 @@ interface Row {
  * 過去の出動の一覧（新しい順・保存期間なし）。
  * 「削除」は一覧から外すだけで、データは消さない。削除の直前にCSVを自動で保存する。
  */
-export default function HistoryList({ by, onPick }: Props) {
+export default function HistoryList({ by, onPick, readOnly = false }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
   const [asking, setAsking] = useState<Row | null>(null);
@@ -76,13 +78,13 @@ export default function HistoryList({ by, onPick }: Props) {
   };
 
   const hiddenCount = rows.filter((r) => r.data.hidden).length;
-  const visible = rows.filter((r) => showHidden || !r.data.hidden);
+  const visible = rows.filter((r) => (showHidden && !readOnly) || !r.data.hidden);
 
   return (
     <div className="panel col gap-8">
       <div className="history-tools">
         <b>過去の出動（新しい順）</b>
-        {hiddenCount > 0 && (
+        {hiddenCount > 0 && !readOnly && (
           <button type="button" className="btn-small" onClick={() => setShowHidden((v) => !v)}>
             {showHidden ? '削除した出動を隠す' : `削除した出動を表示（${hiddenCount}件）`}
           </button>
@@ -111,7 +113,7 @@ export default function HistoryList({ by, onPick }: Props) {
                   {m.hidden ? '削除済' : active ? '出動中' : stale ? '未終了（旧）' : m.autoClosed ? '自動で終了' : '終了'}
                 </span>
               </button>
-              {m.hidden ? (
+              {readOnly ? null : m.hidden ? (
                 <button type="button" className="btn-restore" onClick={() => restore(r)}>
                   元に戻す
                 </button>
@@ -164,20 +166,24 @@ export function HistoryPage({
   onMenu,
   onBack,
   onPick,
+  readOnly = false,
 }: {
   by: string;
-  onMenu: () => void;
+  onMenu?: () => void;
   onBack: () => void;
   onPick: (id: string) => void;
+  readOnly?: boolean;
 }) {
   return (
     <div className="page">
       <header className="topbar">
         <div className="row gap-16 wrap">
-          <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
-            ≡ メニューに戻る
-          </button>
-          <span className="brand">空中消火</span>
+          {onMenu && (
+            <button type="button" className="btn-nav btn-menu" onClick={onMenu}>
+              ≡ メニューに戻る
+            </button>
+          )}
+          <span className="brand">{readOnly ? '空中消火 モニター' : '空中消火'}</span>
           <span className="pill pill-gray">過去の出動</span>
         </div>
         <button type="button" className="btn-nav" onClick={onBack}>
@@ -185,7 +191,7 @@ export function HistoryPage({
         </button>
       </header>
       <main className="standby-main">
-        <HistoryList by={by} onPick={onPick} />
+        <HistoryList by={by} onPick={onPick} readOnly={readOnly} />
       </main>
     </div>
   );
