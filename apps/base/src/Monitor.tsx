@@ -24,7 +24,7 @@ import {
   type Position,
 } from '@fal/shared';
 import MapView, { type Drop, type Focus } from './components/MapView';
-import { beep, getVolume, setVolume, VOLUME_LABEL, type VolumeLevel } from './beep';
+import { audioReady, beep, getVolume, setVolume, unlockAudio, VOLUME_LABEL, type VolumeLevel } from './beep';
 import { downloadCsv } from './csv';
 import EditDialog from './components/EditDialog';
 
@@ -62,6 +62,18 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
   const [error, setError] = useState('');
   /** 警告音の音量（大・中・小）。この基地PCに保存される */
   const [volume, setVolumeState] = useState<VolumeLevel>(getVolume);
+  // iPad は画面に一度触れるまで音が出ない。出せる状態かを見て、出せないときはボタンを表示する
+  const [soundOk, setSoundOk] = useState(audioReady);
+  useEffect(() => {
+    if (!readOnly) return;
+    const check = () => setTimeout(() => setSoundOk(audioReady()), 300);
+    document.addEventListener('pointerdown', check);
+    const iv = setInterval(() => setSoundOk(audioReady()), 5000);
+    return () => {
+      document.removeEventListener('pointerdown', check);
+      clearInterval(iv);
+    };
+  }, [readOnly]);
   /** 既に見たログと、その修正履歴の件数（新着・機上での修正の検知用） */
   const seenLogs = useRef<Map<string, number> | null>(null);
   const [editing, setEditing] = useState<Row<Log> | null>(null);
@@ -91,13 +103,14 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
         const rows = snap.docs.map((d) => ({ id: d.id, data: d.data({ serverTimestamps: 'estimate' }) as Log }));
         // 初回読み込み以降に、新しいログ、または機上での修正・取消が届いたら警告音
         const seen = seenLogs.current;
-        if (seen && live && !readOnly) {
+        if (seen && live) {
           const alert = rows.some((r) => {
             const revs = r.data.revisions?.length ?? 0;
             if (!seen.has(r.id)) return r.data.status === 'sent';
             return revs > (seen.get(r.id) ?? 0) && lastRevision(r.data)?.role === 'air';
           });
-          if (alert) beep();
+          // モニター用iPadはチャイム（ピンポーン）だけ。基地PCはチャイム＋放水音
+          if (alert) beep(readOnly ? 'chime' : 'full');
         }
         seenLogs.current = new Map(rows.map((r) => [r.id, r.data.revisions?.length ?? 0]));
         setLogs(rows);
@@ -237,7 +250,12 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
               </span>
             </>
           )}
-          {canEdit && (
+          {readOnly && live && !soundOk && (
+            <button type="button" className="btn-nav btn-sound" onClick={() => unlockAudio().then(setSoundOk)}>
+              タップして音を出す
+            </button>
+          )}
+          {live && (
             <div className="vol-ctl" role="group" aria-label="警告音の音量">
               <span className="small muted">警告音</span>
               {(['high', 'mid', 'low'] as VolumeLevel[]).map((v) => (
@@ -249,13 +267,13 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
                   onClick={() => {
                     setVolume(v);
                     setVolumeState(v);
-                    beep(); // 選んだ大きさで一度鳴らす
+                    beep(readOnly ? 'chime' : 'full'); // 選んだ大きさで一度鳴らす
                   }}
                 >
                   {VOLUME_LABEL[v]}
                 </button>
               ))}
-              <button type="button" className="vol-btn" onClick={beep} title="今の音量で試しに鳴らす">
+              <button type="button" className="vol-btn" onClick={() => beep(readOnly ? 'chime' : 'full')} title="今の音量で試しに鳴らす">
                 試聴
               </button>
             </div>
@@ -320,10 +338,12 @@ export default function Monitor({ operatorDevice, missionId, live, onMenu, onHis
             <div className="row between">
               <b>散水ログ（新しい順）</b>
               {!canEdit && <span className="small muted">{readOnly ? 'モニター（閲覧のみ）' : '過去の出動のため閲覧のみ'}</span>}
-              <label className="row gap-6 small" hidden={!canEdit}>
-                確認者
-                <input className="field-sm" value={confirmer} onChange={(e) => setConfirmer(e.target.value)} />
-              </label>
+              {canEdit && (
+                <label className="row gap-6 small">
+                  確認者
+                  <input className="field-sm" value={confirmer} onChange={(e) => setConfirmer(e.target.value)} />
+                </label>
+              )}
             </div>
             <div className="log-list">
               {logs.length === 0 && <div className="empty">まだログはありません</div>}

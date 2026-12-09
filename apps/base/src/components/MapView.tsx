@@ -72,7 +72,7 @@ export default function MapView({ track, current, drops, focus }: Props) {
     const m = L.map(el.current, { center: [36.5, 138], zoom: 6, layers: [base['標準地図']] });
     L.control.layers(base, undefined, { position: 'topright' }).addTo(m);
     L.control.scale({ imperial: false }).addTo(m);
-    trackLine.current = L.polyline([], { color: '#14B8A6', weight: 3, dashArray: '8 6' }).addTo(m);
+    trackLine.current = L.polyline([], { color: '#E11D1D', weight: 4, opacity: 0.9, dashArray: '10 6' }) // 飛行軌跡は赤（地図の緑・青と区別しやすく）.addTo(m);
     dropLayer.current = L.layerGroup().addTo(m);
     m.on('dragstart', () => setFollow(false));
     map.current = m;

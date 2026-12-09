@@ -93,7 +93,7 @@ export default function StartScreen({ current, onOpenFire }: Props) {
       <main className="start-main">
         <div className="col gap-6">
           <h1 className="start-h1">業務を選んでください</h1>
-          <p className="muted">ブリーフィングと航空気象情報は別のウィンドウで開くので、空中消火の画面と並べて使えます。</p>
+          <p className="muted">それぞれ別のウィンドウで開くので、並べて使えます。</p>
         </div>
 
         <div className="start-grid">
@@ -131,7 +131,7 @@ export default function StartScreen({ current, onOpenFire }: Props) {
                 <span className="pill pill-gray">待機中</span>
               )}
             </span>
-            <span className="card-foot">このアプリ内で開く · 上部の「メニューに戻る」で戻る</span>
+            <span className="card-foot">別ウィンドウで開く · × で閉じてもこのメニューは残ります</span>
           </button>
 
           <button type="button" className="start-card card-weather" onClick={() => open('weather', '航空気象情報')}>

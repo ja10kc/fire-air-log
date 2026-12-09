@@ -89,16 +89,28 @@ function whoosh(c: AudioContext, out: AudioNode, t: number, dur: number, peak: n
   s.stop(t + dur + 0.05);
 }
 
-/** 散水ログの到着を知らせる（ピンポーン＋ザーッ） */
-export function beep(): void {
+/** 散水ログの到着を知らせる。full：ピンポーン＋ザーッ（基地PC）、chime：ピンポーンだけ（モニター用iPad） */
+export function beep(kind: 'full' | 'chime' = 'full'): void {
   const c = getCtx();
   if (!c || !master) return; // 音を出せない環境では何もしない
   try {
     const t = c.currentTime + 0.05;
     tone(c, master, t, 784, 0.5, 0.7); // ピン
     tone(c, master, t + 0.35, 622, 0.7, 0.7); // ポーン
-    whoosh(c, master, t + 0.9, 1.2, 0.8); // ザーッ
+    if (kind === 'full') whoosh(c, master, t + 0.9, 1.2, 0.8); // ザーッ
   } catch {
     /* 音を出せない環境では無視 */
   }
+}
+
+/** 音を出せる状態か（iPad では画面に一度触れるまで音が出ない） */
+export function audioReady(): boolean {
+  return !!ctx && ctx.state === 'running';
+}
+
+/** 画面のボタンから呼ぶ：音を出せる状態にする */
+export function unlockAudio(): Promise<boolean> {
+  const c = getCtx();
+  if (!c) return Promise.resolve(false);
+  return c.resume().then(() => c.state === 'running').catch(() => false);
 }
